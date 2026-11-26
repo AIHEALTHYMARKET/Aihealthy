@@ -1,4 +1,5 @@
 import { doc, getDoc, setDoc, addDoc, updateDoc, deleteDoc, collection, getDocs, query, where, serverTimestamp, increment, writeBatch } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
+import { createWorld, drawChar } from "./scene.js";
 
 /* ═════════ 設定（可自行調整）═════════ */
 // 安麗獎銜：順序即等級（0＝尚未取得獎銜）。請依實際制度增減。
@@ -14,7 +15,6 @@ const SCENES = [
   { name: "空中花園頂樓", wall: "#cfe8e0", wall2: "#bddbd0", floor: "#7cae8f", floor2: "#6fa083", accent: "#f2d06b", desk: "#d8b98a", deskD: "#b3935f" },
   { name: "皇冠總裁殿堂", wall: "#4a1a2a", wall2: "#3f1523", floor: "#7a1f2f", floor2: "#6c1a29", accent: "#f6d365", desk: "#5c2a1e", deskD: "#3f1c13" }
 ];
-const QUOTES = ["今天也向前一點點！", "聽完這一課，就多一個故事可以分享。", "coin 會累積，努力也是。", "喝口咖啡，再學一單元～", "每個獎銜，都是從今天開始。", "筆記寫下來，才真正是你的。"];
 
 /* ═════════ 裝扮資料 ═════════ */
 const S = (id, name, color, price, minRank = 0) => ({ id, slot: "skin", name, color, price, minRank });
@@ -40,13 +40,15 @@ const look = e => ({ skin: byId[e.skin] || byId.skin_1, hair: byId[e.hair] || nu
 /* ═════════ 狀態 ═════════ */
 let db, toast, esc, run;
 let user = null, admin = false, state = null, rank = 0, rewards = [], myReqs = [];
-let tab = "style", slotTab = "hair", raf = 0, lastFrame = 0, saveT = null, dirty = false, pend = { coins: 0, earn: 0 }, bubbleT = null;
+let cats = [], access = {};           // 場景用：學習分類與我的分類權限
+let world = null, worldCanvas = null;
+let tab = "style", slotTab = "hair", saveT = null, dirty = false, pend = { coins: 0, earn: 0 };
 let lastTick = 0, acc = 0;
-const T0 = Date.now();
 const $ = id => document.getElementById(id);
 const dstr = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 const today = () => dstr(new Date());
 const secs = t => (t && typeof t.seconds === "number" ? t.seconds : 0);
+const sortKey = x => typeof x.order === "number" ? x.order : 1e12 + secs(x.createdAt);
 const defaults = () => ({
   coins: 0, totalEarned: 0, streak: 0, lastLogin: "", rankClaimed: 0,
   owned: ITEMS.filter(i => i.price === 0 && !i.minRank).map(i => i.id),
@@ -54,27 +56,36 @@ const defaults = () => ({
   lessonAwarded: {}, noteAwarded: {}, day: { d: "", lessons: 0, notes: 0, listenCoins: 0 }
 });
 export function init(o) { ({ db, toast, esc, run } = o); }
-export function reset() { cancelAnimationFrame(raf); user = null; admin = false; state = null; rank = 0; rewards = []; myReqs = []; pend = { coins: 0, earn: 0 }; dirty = false; }
+export function reset() { world?.stop(); world = null; worldCanvas = null; user = null; admin = false; state = null; rank = 0; rewards = []; myReqs = []; cats = []; access = {}; pend = { coins: 0, earn: 0 }; dirty = false; }
 const ensureDay = () => { if (state.day?.d !== today()) { state.day = { d: today(), lessons: 0, notes: 0, listenCoins: 0 }; dirty = true; } };
+
+// 分類是否可進入（規則與 app.js 相同：營養課程／需審核分類要先核准）
+const needsApproval = c => c.type === "nutrition" || !!c.requiresApproval;
+const allowed = c => admin || !needsApproval(c) || access[c.id] === "approved";
 
 /* ═════════ 讀取／存檔 ═════════ */
 export async function load(u, isAdm) {
   await flush();
   user = u; admin = isAdm;
-  const [s, r, rw, rq] = await Promise.all([
+  const [s, r, rw, rq, cs, ac] = await Promise.all([
     getDoc(doc(db, "users", u.uid, "game", "state")),
     getDoc(doc(db, "memberRanks", u.uid)).catch(() => null),
     getDocs(collection(db, "gameRewards")).catch(() => null),
-    getDocs(query(collection(db, "rewardRequests"), where("uid", "==", u.uid))).catch(() => null)
+    getDocs(query(collection(db, "rewardRequests"), where("uid", "==", u.uid))).catch(() => null),
+    getDocs(collection(db, "categories")).catch(() => null),
+    getDocs(query(collection(db, "categoryAccess"), where("uid", "==", u.uid))).catch(() => null)
   ]);
   const d = defaults(), sv = s.exists() ? s.data() : {};
   state = { ...d, ...sv, equipped: { ...d.equipped, ...(sv.equipped || {}) }, owned: [...new Set([...d.owned, ...(sv.owned || [])])], lessonAwarded: sv.lessonAwarded || {}, noteAwarded: sv.noteAwarded || {}, day: sv.day || d.day };
   rank = Math.max(0, Math.min(RANKS.length - 1, (r?.exists() ? r.data().rank : 0) | 0));
   rewards = rw ? rw.docs.map(x => ({ id: x.id, ...x.data() })).filter(x => x.active !== false).sort((a, b) => (a.cost || 0) - (b.cost || 0)) : [];
   myReqs = rq ? rq.docs.map(x => ({ id: x.id, ...x.data() })).sort((a, b) => secs(b.requestedAt) - secs(a.requestedAt)) : [];
+  cats = cs ? cs.docs.map(x => ({ id: x.id, ...x.data() })).filter(x => x.type === "mp3" || x.type === "nutrition").sort((a, b) => sortKey(a) - sortKey(b)) : [];
+  access = {}; ac?.forEach(x => { const v = x.data(); if (v.categoryId) access[v.categoryId] = v.status; });
   ensureDay(); dailyLogin(); rankBonus();
   if (dirty) schedule();
   paintHud(); if (!$("view-game")?.classList.contains("hidden")) paintPanel();
+  world?.refresh();
 }
 const schedule = () => { clearTimeout(saveT); saveT = setTimeout(flush, 1500); };
 export async function flush() {
@@ -128,127 +139,55 @@ export function listenTick() {
   award(n, "專心收聽");
 }
 
-/* ═════════ 像素繪圖 ═════════ */
-const rect = (g, c, x, y, w, h) => { g.fillStyle = c; g.fillRect(Math.round(x), Math.round(y), w, h); };
-function skyline(g, x, y, w, h, t, night) {
-  const hs = [14, 22, 10, 26, 18, 12, 24, 16, 20, 11, 15];
-  for (let i = 0, bx = x; bx < x + w; i++, bx += 7) {
-    const bh = Math.min(h - 2, hs[i % hs.length] + (i % 3) * 2);
-    rect(g, night ? "#18223d" : "#6f8fb5", bx, y + h - bh, 6, bh);
-    for (let wy = y + h - bh + 2; wy < y + h - 2; wy += 4)
-      if (night ? (i * 7 + wy + Math.floor(t / 1500)) % 5 < 2 : (i + wy) % 3 === 0) { rect(g, night ? "#ffd86b" : "#bcd3ee", bx + 1, wy, 1, 2); rect(g, night ? "#ffd86b" : "#bcd3ee", bx + 4, wy, 1, 2); }
-  }
-}
-function drawBack(g, lv, t, rk) {
-  const Sc = SCENES[lv], R = (c, x, y, w, h) => rect(g, c, x, y, w, h);
-  R(Sc.wall, 0, 0, 160, 62);
-  for (let x = 0; x < 160; x += 16) R(Sc.wall2, x, 0, 1, 62);
-  R(Sc.floor, 0, 62, 160, 34);
-  for (let y = 62, r = 0; y < 96; y += 8, r++) for (let x = (r % 2) * 8; x < 160; x += 16) R(Sc.floor2, x, y, 8, 8);
-  R(Sc.accent, 0, 60, 160, 2);
-  const win = (x, y, w, h, night) => {
-    R("#fff", x - 2, y - 2, w + 4, h + 4);
-    g.save(); g.beginPath(); g.rect(x, y, w, h); g.clip();
-    R(night ? "#0b1330" : "#8ed0f5", x, y, w, h);
-    if (night) { for (let i = 0; i < 14; i++) if ((i * 37 + Math.floor(t / 700)) % 4) R("#fff", x + (i * 53) % w, y + (i * 29) % (h / 2), 1, 1); }
-    else { const cx = x + ((t / 250 + 30) % (w + 20)) - 10; R("#fff", cx, y + 6, 10, 3); R("#fff", cx + 2, y + 4, 6, 2); }
-    skyline(g, x, y, w, h, t, night); g.restore(); R("#fff", x + w / 2, y, 1, h);
-  };
-  if (lv === 0) {
-    R("#7f8b9c", 0, 14, 160, 46); R("#6c7889", 0, 14, 160, 2);
-    [["#ffd86b", 14, 22], ["#ff9eb5", 30, 30], ["#9ee6ff", 120, 24], ["#b8f2b0", 136, 32]].forEach(([c, x, y]) => { R(c, x, y, 8, 8); R("#0003", x + 1, y + 3, 6, 1); });
-  } else if (lv === 1) { win(14, 12, 30, 26, false); R("#fff", 58, 16, 18, 13); R(Sc.accent, 60, 18, 14, 9); }
-  else if (lv === 2) { win(8, 10, 76, 36, false); R("#5aa0e0", 30, 72, 100, 20); }
-  else if (lv === 3) { win(8, 10, 34, 36, false); win(48, 10, 34, 36, false); R("#8a5a3a", 30, 72, 100, 20); }
-  else if (lv === 4) { win(8, 10, 76, 38, true); }
-  else if (lv === 5) { win(6, 8, 148, 42, false); for (let x = 4; x < 160; x += 22) { R("#3a9e4d", x, 52, 10, 8); R("#2f8a42", x + 2, 50, 6, 4); } }
-  else {
-    R("#c0283e", 20, 66, 120, 30); R(Sc.accent, 20, 66, 120, 1);
-    R("#a3162f", 6, 6, 30, 54); R("#a3162f", 124, 6, 30, 54); R(Sc.accent, 6, 6, 30, 2); R(Sc.accent, 124, 6, 30, 2);
-    R(Sc.accent, 72, 0, 16, 2); R(Sc.accent, 78, 2, 4, 8); for (let i = 0; i < 5; i++) R(Math.floor(t / 400 + i) % 3 ? "#fff3b0" : Sc.accent, 70 + i * 4, 10, 2, 3);
-    R(Sc.accent, 74, 16, 12, 5); R(Sc.accent, 74, 12, 2, 4); R(Sc.accent, 78, 11, 2, 5); R(Sc.accent, 84, 12, 2, 4);
-  }
-  if (lv > 0) { R("#6b4a35", 92, 36, 56, 2); for (let i = 0; i < Math.min(rk, 12); i++) { R("#f4c542", 94 + i * 4, 32, 3, 4); R("#a8801f", 94 + i * 4, 35, 3, 1); } }
-}
-function drawFront(g, lv, t) {
-  const Sc = SCENES[lv], R = (c, x, y, w, h) => rect(g, c, x, y, w, h);
-  R(Sc.desk, 30, 66, 100, 4); R(Sc.deskD, 32, 70, 96, 3); R(Sc.deskD, 34, 73, 4, 20); R(Sc.deskD, 122, 73, 4, 20);
-  if (lv === 6) R(Sc.accent, 30, 66, 100, 1);
-  R("#2b3345", 58, 65, 20, 1);
-  R("#555d6e", 104, 58, 4, 8); R("#2a2f3c", 93, 39, 26, 20); R("#111826", 95, 41, 22, 16);
-  const cl = ["#7fe3a8", "#7fb8ff", "#ffd86b"];
-  for (let i = 0; i < 5; i++) R(cl[(i + Math.floor(t / 800)) % 3], 97, 43 + i * 3, 4 + ((i * 7 + Math.floor(t / 400)) % 12), 1);
-  R("#fff", 42, 60, 5, 6); R("#c9a45e", 47, 61, 2, 3); R("#ffffff90", 43, 57 - (Math.floor(t / 300) % 3), 1, 2);
-  R("#b5651d", 134, 52, 9, 10); R("#3a9e4d", 132, 38, 13, 14); R("#2f8a42", 135, 34, 7, 8);
-  if (lv === 4) { R("#4a5a7a", 126, 48, 30, 14); R("#3a4560", 126, 44, 30, 6); R("#7fd3ff", 126, 60, 30, 1); }
-}
-function drawChar(g, cx, y, L, t) {
-  const R = (c, x, yy, w, h) => rect(g, c, x, yy, w, h);
-  const skin = L.skin.color, hc = L.hair?.color || "#000", st = L.hair?.style, o = L.outfit, acc = L.acc?.kind;
-  const bob = Math.sin(t / 600) > 0.7 ? 1 : 0; y += bob;
-  if (st === "long") R(hc, cx - 6, y, 12, 17); if (st === "bob") R(hc, cx - 6, y, 12, 11); if (st === "bun") R(hc, cx - 3, y - 4, 6, 4);
-  R(skin, cx - 5, y, 10, 9); R(skin, cx - 6, y + 4, 1, 2); R(skin, cx + 5, y + 4, 1, 2); R(skin, cx - 1, y + 9, 2, 1);
-  if (st === "short" || st === "bun" || st === "bob" || st === "long") { R(hc, cx - 5, y - 1, 10, 3); R(hc, cx - 5, y + 2, 1, 3); R(hc, cx + 4, y + 2, 1, 3); }
-  if (st === "spiky") { R(hc, cx - 5, y - 1, 10, 2); R(hc, cx - 4, y - 3, 2, 2); R(hc, cx - 1, y - 4, 2, 3); R(hc, cx + 2, y - 3, 2, 2); }
-  if (st === "curly") { R(hc, cx - 6, y - 2, 12, 4); R(hc, cx - 6, y + 2, 2, 4); R(hc, cx + 4, y + 2, 2, 4); }
-  if (st === "mohawk") { R(hc, cx - 1, y - 4, 2, 5); R(hc, cx - 5, y, 10, 1); }
-  if (t % 3200 < 130) { R("#2b2b2b", cx - 3, y + 5, 2, 1); R("#2b2b2b", cx + 1, y + 5, 2, 1); } else { R("#2b2b2b", cx - 3, y + 4, 1, 2); R("#2b2b2b", cx + 2, y + 4, 1, 2); }
-  R("#f19a9a80", cx - 4, y + 6, 2, 1); R("#f19a9a80", cx + 2, y + 6, 2, 1); R("#b05555", cx - 1, y + 7, 2, 1);
-  const by = y + 10, c1 = o.color, c2 = o.color2;
-  R(c1, cx - 7, by, 14, 11); R(c1, cx - 9, by + 1, 2, 7); R(c1, cx + 7, by + 1, 2, 7);
-  if (o.kind === "hoodie") { R(c2, cx - 4, by, 8, 2); R(c2, cx - 4, by + 7, 8, 3); }
-  if (o.kind === "shirt") { R("#fff", cx - 2, by, 4, 2); R(c2, cx - 1, by + 2, 1, 9); }
-  if (o.kind === "suit") { R("#fff", cx - 2, by, 4, 7); R(c2, cx - 1, by + 1, 2, 6); R(c1, cx - 3, by, 1, 5); R(c1, cx + 2, by, 1, 5); }
-  if (o.kind === "dress") { R(c2, cx - 7, by + 6, 14, 1); R(c2, cx - 2, by, 4, 1); }
-  if (o.kind === "hanbok") { R(c2, cx - 1, by + 1, 2, 5); R(c2, cx - 4, by, 1, 4); R("#fff", cx - 3, by, 6, 1); }
-  if (o.kind === "lab") { R(c2, cx - 2, by, 4, 4); R("#e5e5e5", cx - 1, by + 4, 1, 7); }
-  if (o.kind === "robe") { R(c2, cx - 7, by, 3, 11); R(c2, cx + 4, by, 3, 11); R("#fff", cx - 2, by, 4, 2); }
-  const hy = by + 8 + (t % 400 < 200 ? 0 : 1), hy2 = by + 8 + (t % 400 < 200 ? 1 : 0);
-  R(skin, cx - 8, hy, 3, 2); R(skin, cx + 5, hy2, 3, 2);
-  if (acc === "glasses") { for (const dx of [-4, 1]) { R("#222", cx + dx, y + 3, 4, 1); R("#222", cx + dx, y + 6, 4, 1); R("#222", cx + dx, y + 3, 1, 4); R("#222", cx + dx + 3, y + 3, 1, 4); } R("#222", cx, y + 4, 1, 1); }
-  if (acc === "phones") { R("#333", cx - 6, y - 2, 12, 1); R("#333", cx - 7, y, 1, 7); R("#333", cx + 6, y, 1, 7); R("#e44", cx - 7, y + 3, 2, 4); R("#e44", cx + 5, y + 3, 2, 4); }
-  if (acc === "cap") { R("#e33", cx - 6, y - 3, 12, 4); R("#b22", cx - 7, y + 1, 9, 1); }
-  if (acc === "bow") { R("#f6a", cx + 2, y - 2, 5, 3); R("#d48", cx + 4, y - 1, 1, 1); }
-  if (acc === "badge") { R("#f4c542", cx + 3, by + 2, 3, 3); R("#a8801f", cx + 4, by + 3, 1, 1); }
-  if (acc === "halo") { R("#8ef0ff", cx - 4, y - 6, 8, 1); R("#8ef0ff", cx - 5, y - 5, 1, 1); R("#8ef0ff", cx + 4, y - 5, 1, 1); }
-  if (acc === "crown") { R("#f4c542", cx - 5, y - 4, 10, 3); R("#f4c542", cx - 5, y - 6, 2, 2); R("#f4c542", cx - 1, y - 7, 2, 3); R("#f4c542", cx + 3, y - 6, 2, 2); R("#d33", cx - 1, y - 3, 2, 1); }
-}
-
 /* ═════════ 畫面 ═════════ */
+const rect = (g, c, x, y, w, h) => { g.fillStyle = c; g.fillRect(Math.round(x), Math.round(y), w, h); };
 function paintHud() {
   if (!state || !$("gCoins")) return;
   $("gCoins").textContent = state.coins.toLocaleString();
   const nxt = RANKS[rank + 1];
   $("gRank").textContent = `${RANKS[rank]}｜${SCENES[sceneOf(rank)].name}`;
   $("gStreak").textContent = state.streak ? `連續登入 ${state.streak} 天` : "";
-  $("gRankBar").style.width = Math.round(rank / (RANKS.length - 1) * 100) + "%";
-  $("gNext").textContent = nxt ? `下一個獎銜：${nxt}` : "已達最高獎銜";
+  if ($("gRankBar")) $("gRankBar").style.width = Math.round(rank / (RANKS.length - 1) * 100) + "%";
+  if ($("gNext")) $("gNext").textContent = nxt ? `下一個獎銜：${nxt}` : "已達最高獎銜";
 }
 function popup(n) {
   const st = document.querySelector(".game-stage"); if (!st || $("view-game").classList.contains("hidden")) return;
   const s = document.createElement("span"); s.className = "coin-pop"; s.textContent = "+" + n; st.appendChild(s); setTimeout(() => s.remove(), 1400);
 }
+
+// 直式舞台：由這裡建立畫面容器（不需要改 index.html）
+function ensureStage() {
+  const st = document.querySelector("#view-game .game-stage"); if (!st || $("gTags")) return;
+  st.innerHTML = `<div class="g-view"><canvas id="gCanvas" width="96" height="160"></canvas><div id="gTags" class="g-tags"></div><div id="gWhere" class="g-where"></div></div><div id="gPrompt" class="g-prompt hidden"></div><div class="game-rank"><div class="bar"><i id="gRankBar"></i></div><span id="gNext"></span></div>`;
+}
+// 點物品上的「進入學習」：切到該專區並點開分類（沿用 app.js 原本的申請／進入流程）
+function openCat(id) {
+  const c = cats.find(x => x.id === id); if (!c) return;
+  document.querySelector(`.nav-item[data-view="${c.type}"]`)?.click();
+  const card = [...document.querySelectorAll(`#view-${c.type} [data-category]`)].find(el => el.dataset.category === id);
+  card?.click();
+}
+const openView = v => document.querySelector(`.nav-item[data-view="${v}"]`)?.click();
+
 function startLoop() {
-  cancelAnimationFrame(raf);
   const c = $("gCanvas"); if (!c || !state) return;
-  const g = c.getContext("2d"); g.imageSmoothingEnabled = false;
-  c.onclick = () => { const b = $("gBubble"); b.textContent = QUOTES[Math.floor(Math.random() * QUOTES.length)]; b.classList.remove("hidden"); clearTimeout(bubbleT); bubbleT = setTimeout(() => b.classList.add("hidden"), 2600); };
-  const frame = now => {
-    const v = $("view-game"); if (!v || v.classList.contains("hidden") || !state) return;
-    raf = requestAnimationFrame(frame);
-    if (now - lastFrame < 66) return; lastFrame = now;
-    const t = Date.now() - T0, lv = sceneOf(rank);
-    drawBack(g, lv, t, rank);
-    rect(g, "#2f3646", 59, 52, 18, 16);
-    drawChar(g, 68, 46, look(state.equipped), t);
-    drawFront(g, lv, t);
-  };
-  raf = requestAnimationFrame(frame);
+  if (!world || worldCanvas !== c) {
+    world?.stop(); worldCanvas = c;
+    world = createWorld({
+      canvas: c, tagsEl: $("gTags"), whereEl: $("gWhere"), promptEl: $("gPrompt"), esc,
+      theme: () => { const lv = sceneOf(rank); return { ...SCENES[lv], lv, rank }; },
+      look: () => look(state.equipped),
+      cats: () => cats,
+      allowed,
+      openCat, openView
+    });
+  }
+  world.refresh(); world.start();
 }
 export function render() {
   if (!$("view-game")) return;
   if (!state) { $("gPanel").innerHTML = "<div class='empty-state'>遊戲資料尚未載入。請確認 Firestore Rules 已更新後，按右上角 ↻ 重新整理。</div>"; return; }
-  paintHud(); paintPanel(); startLoop();
+  ensureStage(); paintHud(); paintPanel(); startLoop();
 }
 function paintPanel() {
   const root = $("gPanel"); if (!root || !state) return;
@@ -270,7 +209,7 @@ function paintStyle() {
     const it = byId[cv.dataset.prev], g = cv.getContext("2d"); g.imageSmoothingEnabled = false;
     rect(g, "#dfe7f1", 0, 0, 40, 44);
     const L = look({ ...state.equipped, [it.slot]: it.id });
-    drawChar(g, 20, 14, L, 0);
+    drawChar(g, 20, 41, L, 0);
   });
   $("gBody").querySelectorAll("[data-item]").forEach(b => b.onclick = () => pick(byId[b.dataset.item]));
 }

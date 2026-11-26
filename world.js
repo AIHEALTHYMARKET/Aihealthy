@@ -68,7 +68,7 @@ const SC = {
       if (T.lv > 0) {
         const night = T.lv === 4;
         rect(g, "#fff", 20, 3, 56, 22); rect(g, night ? "#0b1330" : "#8ed0f5", 22, 5, 52, 18);
-        if (night) for (let i = 0; i < 10; i++) if ((i * 37 + Math.floor(t / 700)) % 4) rect(g, "#fff", 24 + (i * 13) % 48, 7 + (i * 7) % 8, 1, 1);
+        if (night) { for (let i = 0; i < 10; i++) if ((i * 37 + Math.floor(t / 700)) % 4) rect(g, "#fff", 24 + (i * 13) % 48, 7 + (i * 7) % 8, 1, 1); }
         else { const cx = 22 + ((t / 250 + 20) % 60) - 10; rect(g, "#fff", cx, 9, 9, 3); }
         for (let i = 0; i < 7; i++) rect(g, night ? "#18223d" : "#6f8fb5", 22 + i * 8, 17 - (i * 5) % 6, 6, 6 + (i * 5) % 6);
         rect(g, "#fff", 48, 5, 1, 18); rect(g, T.deskD, 20, 31, 56, 2);
@@ -247,13 +247,17 @@ export function createWorld(o) {
     [...sc.objs.map(b => ({ y: b.foot, f: () => b.draw(g, t, T) })), { y: pos.y, f: () => drawChar(g, Math.round(pos.x), Math.round(pos.y), L, t, moving, face) }]
       .sort((a, b) => a.y - b.y).forEach(e => e.f());
     const bn = Math.round(Math.sin(t / 250) * 1.5);   // 可互動物品上方的跳動箭頭
-    sc.objs.filter(b => info(b)).forEach(b => { const cx = Math.round(b.x + b.w / 2), y = b.y - 7 + bn; rect(g, "#f6d365", cx - 3, y, 7, 2); rect(g, "#f6d365", cx - 2, y + 2, 5, 1); rect(g, "#f6d365", cx - 1, y + 3, 3, 1); rect(g, "#f6d365", cx, y + 4, 1, 1); });
-    if (fade > 0) { g.globalAlpha = fade; rect(g, "#000", 0, 0, W, H); g.globalAlpha = 1; fade = Math.max(0, fade - dt * 3); }
+    sc.objs.filter(b => info(b)).forEach(b => {
+      const cx = Math.round(b.x + b.w / 2), y = b.y - 7 + bn;
+      rect(g, "#f6d365", cx - 3, y, 7, 2); rect(g, "#f6d365", cx - 2, y + 2, 5, 1); rect(g, "#f6d365", cx - 1, y + 3, 3, 1); rect(g, "#a8801f", cx, y + 4, 1, 1);
+    });
+    if (fade > 0) { g.globalAlpha = Math.min(1, fade); rect(g, "#000", 0, 0, W, H); g.globalAlpha = 1; fade = Math.max(0, fade - dt * 4); }
   }
+
+  assign(); tags(); prompt();
   return {
-    canvas: c,
-    refresh() { assign(); tags(); prompt(); },
     start() { if (!raf) { last = 0; raf = requestAnimationFrame(frame); } },
-    stop() { cancelAnimationFrame(raf); raf = 0; }
+    stop() { cancelAnimationFrame(raf); raf = 0; },
+    refresh() { assign(); tags(); prompt(); }   // 分類或權限變動後重新分配
   };
 }

@@ -1,4 +1,4 @@
-import { doc, getDoc, setDoc, addDoc, updateDoc, deleteDoc, collection, getDocs, query, where, serverTimestamp, increment } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
+import { doc, getDoc, setDoc, addDoc, updateDoc, deleteDoc, collection, getDocs, query, where, serverTimestamp, increment, writeBatch } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
 
 /* ═════════ 設定（可自行調整）═════════ */
 // 安麗獎銜：順序即等級（0＝尚未取得獎銜）。請依實際制度增減。
@@ -287,28 +287,39 @@ function pick(it) {
   state.coins -= it.price; pend.coins -= it.price; state.owned.push(it.id); eq[it.slot] = it.id; dirty = true; schedule();
   paintHud(); paintStyle(); toast("購買成功，已穿上！");
 }
-const STATUS = { pending: "待處理", fulfilled: "已發放", rejected: "已退回（coin 已退還）" };
+const STATUS = { fulfilled: "已兌換", rejected: "已退回（coin 已退還）", pending: "處理中" };
+
+/* ═════════ 獎勵兌換：兌換即扣 coin、自動發放（單一批次寫入，同成同敗）═════════ */
 function paintRewards() {
-  $("gBody").innerHTML = `<p class="form-hint">兌換後由管理員確認並發放，狀態可在下方查看。</p><div class="g-rewards">${rewards.map(r => {
+  $("gBody").innerHTML = `<p class="form-hint">兌換後立即扣除 coin 並自動發放，兌換紀錄可在下方查看。</p><div class="g-rewards">${rewards.map(r => {
     const lock = rank < (r.rankRequired || 0), short = state.coins < (r.cost || 0);
     return `<div class="g-reward"><div><b>${esc(r.title)}</b><small>${esc(r.description || "")}</small><small class="g-cost">${r.cost || 0} coin${r.rankRequired ? "｜需「" + esc(RANKS[r.rankRequired]) + "」" : ""}</small></div><button class="btn btn-primary btn-small" data-redeem="${esc(r.id)}" ${lock || short ? "disabled" : ""}>${lock ? "未達獎銜" : short ? "coin 不足" : "兌換"}</button></div>`;
   }).join("") || "<div class='empty-state'>管理員尚未上架任何獎勵。</div>"}</div>
   <p class="eyebrow" style="margin:18px 0 6px">我的兌換紀錄</p>${myReqs.map(r => `<div class="member-row"><div><b>${esc(r.title)}</b><small>${r.cost} coin · ${secs(r.requestedAt) ? new Date(secs(r.requestedAt) * 1000).toLocaleDateString() : ""}</small></div><span class="status-pill ${r.status === "fulfilled" ? "done" : r.status === "pending" ? "started" : ""}">${STATUS[r.status] || r.status}</span></div>`).join("") || "<div class='empty-state'>尚無兌換紀錄。</div>"}`;
   $("gBody").querySelectorAll("[data-redeem]").forEach(b => b.onclick = () => redeem(rewards.find(x => x.id === b.dataset.redeem)));
 }
+let redeeming = false;
 async function redeem(r) {
-  if (!r || rank < (r.rankRequired || 0)) return;
-  if (!confirm(`用 ${r.cost} coin 兌換「${r.title}」？\n送出後由管理員確認發放。`)) return;
-  await flush();
-  const sv = await getDoc(doc(db, "users", user.uid, "game", "state")), have = sv.exists() ? sv.data().coins || 0 : 0;
-  if (have < r.cost) { state.coins = have; paintHud(); toast("coin 不足"); paintPanel(); return; }
-  const ok = await run(async () => {
-    const req = { uid: user.uid, email: user.email, name: user.displayName || "", rewardId: r.id, title: r.title, cost: r.cost, status: "pending", requestedAt: serverTimestamp() };
-    const ref = await addDoc(collection(db, "rewardRequests"), req);
-    state.coins = have - r.cost; pend.coins -= r.cost; dirty = true; await flush();
-    myReqs.unshift({ id: ref.id, ...req, requestedAt: { seconds: Math.floor(Date.now() / 1000) } });
-  }, "兌換申請已送出，等候管理員確認");
-  if (ok) { paintHud(); paintPanel(); }
+  if (!r || redeeming || rank < (r.rankRequired || 0)) return;
+  const cost = Math.max(0, Number(r.cost) | 0);
+  if (!confirm(`用 ${cost} coin 兌換「${r.title}」？\n兌換後立即扣除 coin，並自動發放。`)) return;
+  redeeming = true;
+  try {
+    await flush(); // 先把尚未存檔的 coin 寫進雲端，確保餘額是最新的
+    const sv = await getDoc(doc(db, "users", user.uid, "game", "state")), have = sv.exists() ? sv.data().coins || 0 : 0;
+    if (have < cost) { state.coins = have; paintHud(); toast("coin 不足"); paintPanel(); return; }
+    const ok = await run(async () => {
+      const reqRef = doc(collection(db, "rewardRequests"));
+      const req = { uid: user.uid, email: user.email, name: user.displayName || "", rewardId: r.id, title: r.title, cost, status: "fulfilled", requestedAt: serverTimestamp() };
+      const batch = writeBatch(db); // 扣 coin 與建立兌換紀錄在同一個批次：不會只扣不發，也不會只發不扣
+      batch.set(doc(db, "users", user.uid, "game", "state"), { coins: increment(-cost), updatedAt: serverTimestamp() }, { merge: true });
+      batch.set(reqRef, req);
+      await batch.commit();
+      state.coins = have - cost;
+      myReqs.unshift({ id: reqRef.id, ...req, requestedAt: { seconds: Math.floor(Date.now() / 1000) } });
+    }, `兌換成功！「${r.title}」已自動發放`);
+    if (ok) { paintHud(); paintPanel(); }
+  } finally { redeeming = false; }
 }
 function paintTasks() {
   ensureDay();
@@ -323,7 +334,7 @@ function paintTasks() {
   <p class="form-hint">獎銜由管理員依實際達成狀況設定，設定後重新整理（↻）即會升級場景並發放晉升 coin。</p>`;
 }
 
-/* ═════════ 管理員：獎勵、兌換申請、學員獎銜 ═════════ */
+/* ═════════ 管理員：獎勵、兌換紀錄、學員獎銜 ═════════ */
 export async function renderAdmin() {
   const box = $("gameAdminBody"); if (!box || !admin) return;
   box.innerHTML = "<div class='empty-state'>載入中…</div>";
@@ -333,22 +344,22 @@ export async function renderAdmin() {
     const users = us.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => String(a.name || a.email).localeCompare(String(b.name || b.email)));
     const rws = rw.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => (a.cost || 0) - (b.cost || 0));
     const reqs = rq.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => secs(b.requestedAt) - secs(a.requestedAt));
-    const pend = reqs.filter(r => r.status === "pending"), hist = reqs.filter(r => r.status !== "pending").slice(0, 30);
+    const recent = reqs.slice(0, 50);
     const when = t => secs(t) ? new Date(secs(t) * 1000).toLocaleString("zh-TW", { hour12: false }) : "";
     const rankOpts = sel => RANKS.map((n, i) => `<option value="${i}" ${i === sel ? "selected" : ""}>${esc(n)}</option>`).join("");
     box.innerHTML = `
-    <div class="panel"><div class="panel-heading"><h3>兌換申請</h3><span class="new-badge">${pend.length} 待處理</span></div>${pend.map(r => `<div class="member-row"><div><b>${esc(r.name || "學員")}　→　${esc(r.title)}</b><small>${esc(r.email || "")} · ${r.cost} coin · ${esc(when(r.requestedAt))}</small></div><div class="admin-actions"><button class="btn btn-primary btn-small" data-ful="${esc(r.id)}">已發放</button><button class="mini-btn danger" data-rej="${esc(r.id)}">退回並退 coin</button></div></div>`).join("") || "<div class='empty-state'>目前沒有待處理的兌換。</div>"}
-      ${hist.length ? `<p class="eyebrow" style="margin:16px 0 6px">最近紀錄</p>` + hist.map(r => `<div class="member-row"><div><b>${esc(r.name || "學員")}　→　${esc(r.title)}</b><small>${esc(r.email || "")} · ${r.cost} coin</small></div><span class="status-pill ${r.status === "fulfilled" ? "done" : ""}">${STATUS[r.status] || r.status}</span></div>`).join("") : ""}</div>
+    <div class="panel"><div class="panel-heading"><h3>兌換紀錄</h3><span class="new-badge">共 ${reqs.length} 筆</span></div><p class="form-hint">學員兌換後系統已自動扣除 coin 並標記為已兌換，這裡僅供你依紀錄實際寄送／提供獎勵。若需取消，可按「退回並退 coin」。</p>${recent.map(r => `<div class="member-row"><div><b>${esc(r.name || "學員")}　→　${esc(r.title)}</b><small>${esc(r.email || "")} · ${r.cost} coin · ${esc(when(r.requestedAt))}</small></div><div class="admin-actions"><span class="status-pill ${r.status === "fulfilled" ? "done" : ""}">${STATUS[r.status] || r.status}</span>${r.status === "fulfilled" ? `<button class="mini-btn danger" data-rej="${esc(r.id)}">退回並退 coin</button>` : ""}</div></div>`).join("") || "<div class='empty-state'>目前沒有兌換紀錄。</div>"}</div>
     <div class="admin-columns"><div class="panel"><h3>新增獎勵</h3><form id="rwForm" class="form-stack"><label>獎勵名稱<input id="rwTitle" required placeholder="例如：精美筆記本"></label><label>說明<input id="rwDesc" placeholder="選填"></label><label>所需 coin<input id="rwCost" type="number" min="0" required value="500"></label><label>需達成獎銜<select id="rwRank">${rankOpts(0)}</select></label><button class="btn btn-primary">新增獎勵</button></form></div>
     <div class="panel"><h3>獎勵清單</h3>${rws.map(r => `<div class="admin-item"><div><b>${esc(r.title)}</b><small>${r.cost} coin${r.rankRequired ? "｜需「" + esc(RANKS[r.rankRequired]) + "」" : ""}｜${r.active === false ? "已下架" : "上架中"}</small></div><div class="admin-actions"><button class="mini-btn" data-rwtoggle="${esc(r.id)}" data-on="${r.active === false ? 1 : 0}">${r.active === false ? "上架" : "下架"}</button><button class="mini-btn danger" data-rwdel="${esc(r.id)}">刪除</button></div></div>`).join("") || "<div class='empty-state'>尚未建立獎勵。</div>"}</div></div>
     <div class="panel"><h3>學員獎銜</h3><p class="form-hint">選擇後立即儲存。學員重新整理後，場景會升級並獲得晉升 coin（每個獎銜只發一次）。</p>${users.map(u => `<div class="member-row"><div><b>${esc(u.name || "未提供名稱")}</b><small>${esc(u.email || "")}</small></div><select class="g-rank-sel" data-rankuid="${esc(u.id)}" data-email="${esc(u.email || "")}" data-name="${esc(u.name || "")}">${rankOpts(ranks[u.id] | 0)}</select></div>`).join("") || "<div class='empty-state'>還沒有學員。</div>"}</div>`;
     const again = () => renderAdmin();
-    box.querySelectorAll("[data-ful]").forEach(b => b.onclick = () => run(async () => { await updateDoc(doc(db, "rewardRequests", b.dataset.ful), { status: "fulfilled", fulfilledAt: serverTimestamp() }); await again(); }, "已標記為發放"));
     box.querySelectorAll("[data-rej]").forEach(b => b.onclick = async () => {
-      const r = reqs.find(x => x.id === b.dataset.rej); if (!r || !confirm(`退回「${r.title}」並退還 ${r.cost} coin 給 ${r.name || r.email}？`)) return;
+      const r = reqs.find(x => x.id === b.dataset.rej); if (!r || r.status !== "fulfilled" || !confirm(`退回「${r.title}」並退還 ${r.cost} coin 給 ${r.name || r.email}？`)) return;
       await run(async () => {
-        await setDoc(doc(db, "users", r.uid, "game", "state"), { coins: increment(r.cost) }, { merge: true });
-        await updateDoc(doc(db, "rewardRequests", r.id), { status: "rejected", rejectedAt: serverTimestamp() }); await again();
+        const batch = writeBatch(db); // 退 coin 與改狀態同成同敗，避免重複退款
+        batch.set(doc(db, "users", r.uid, "game", "state"), { coins: increment(r.cost) }, { merge: true });
+        batch.update(doc(db, "rewardRequests", r.id), { status: "rejected", rejectedAt: serverTimestamp() });
+        await batch.commit(); await again();
       }, "已退回並退還 coin");
     });
     box.querySelector("#rwForm").onsubmit = async e => {

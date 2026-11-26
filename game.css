@@ -1,7 +1,15 @@
-/* ═════════ 辦公室遊戲 ═════════ */
-.game-wrap{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:16px;align-items:start}
+/* ═════════ 辦公室遊戲（直式）═════════ */
+.game-wrap{display:grid;grid-template-columns:minmax(0,380px) minmax(0,1fr);gap:16px;align-items:start}
 .game-stage{position:relative;background:#101827;border-radius:18px;padding:10px;box-shadow:var(--shadow);border:1px solid #ffffff14;overflow:hidden}
-#gCanvas{width:100%;aspect-ratio:160/96;display:block;image-rendering:pixelated;image-rendering:crisp-edges;border-radius:10px;cursor:pointer;background:#000}
+.g-view{position:relative;overflow:hidden;border-radius:10px;background:#000}
+#gCanvas{width:100%;aspect-ratio:96/160;display:block;image-rendering:pixelated;image-rendering:crisp-edges;cursor:pointer;touch-action:manipulation}
+.g-tags{position:absolute;inset:0;pointer-events:none}
+.g-tag{position:absolute;transform:translate(-50%,-100%);white-space:nowrap;font-size:11px;font-weight:800;padding:3px 7px;border-radius:20px;line-height:1.2}
+.g-tag.obj{background:#f6d365;color:#172235;box-shadow:0 2px 6px #0006}
+.g-tag.exit{background:#17243acc;color:#fff;border:1px solid #ffffff40;font-size:10px}
+.g-where{position:absolute;left:6px;top:6px;background:#000a;color:#fff;font-size:11px;font-weight:800;padding:4px 9px;border-radius:20px;pointer-events:none}
+.g-prompt{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:8px;background:#ffffff14;border:1px solid #ffffff22;color:#fff;border-radius:12px;padding:8px 10px;font-size:13px;font-weight:700;min-height:46px}
+.g-prompt span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .game-hud{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:10px}
 .coin-pill,.rank-pill,.streak-pill{display:inline-flex;align-items:center;gap:7px;font-size:12px;font-weight:800;color:#fff;background:#ffffff14;border:1px solid #ffffff22;border-radius:20px;padding:6px 11px}
 .coin-pill b{color:#f6d365;font-size:15px;font-variant-numeric:tabular-nums}
@@ -10,8 +18,7 @@
 .game-rank{margin-top:10px;color:#b8c3d2;font-size:11px}
 .game-rank .bar{height:7px;background:#ffffff1c;border-radius:20px;overflow:hidden;margin-bottom:6px}
 .game-rank .bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,#c6a15e,#f6d365);transition:width .5s}
-.game-bubble{position:absolute;left:50%;top:62px;transform:translateX(-50%);background:#fff;color:#172235;font-size:12px;font-weight:700;padding:8px 12px;border-radius:12px;box-shadow:0 8px 20px #0005;max-width:80%;text-align:center}
-.coin-pop{position:absolute;left:50%;top:45%;font-weight:900;font-size:24px;color:#f6d365;text-shadow:0 2px 0 #7a5a12,0 0 12px #000a;animation:coinpop 1.3s ease-out forwards;pointer-events:none;z-index:3}
+.coin-pop{position:absolute;left:50%;top:40%;font-weight:900;font-size:24px;color:#f6d365;text-shadow:0 2px 0 #7a5a12,0 0 12px #000a;animation:coinpop 1.3s ease-out forwards;pointer-events:none;z-index:3}
 @keyframes coinpop{from{transform:translate(-50%,0) scale(.6);opacity:0}15%{opacity:1;transform:translate(-50%,-10px) scale(1.2)}to{transform:translate(-50%,-70px) scale(1);opacity:0}}
 .game-side{padding:16px}
 .g-tabs,.g-slots{display:flex;gap:6px;margin-bottom:12px;overflow-x:auto}
@@ -39,5 +46,5 @@
 html[data-theme="dark"] .g-tab,html[data-theme="dark"] .g-slot{background:#172235;color:#a9b4c6}
 html[data-theme="dark"] .g-slot.active,html[data-theme="dark"] .g-rung.now{background:#2a2417;color:#e2c585;border-color:#44381f}
 html[data-theme="dark"] .g-task>span{background:#243249}
-@media(max-width:1050px){.game-wrap{grid-template-columns:1fr}}
-@media(max-width:760px){.g-grid{grid-template-columns:repeat(2,1fr)}.g-rank-sel{font-size:16px}}
+@media(max-width:1050px){.game-wrap{grid-template-columns:1fr}.game-stage{max-width:400px;width:100%;margin:0 auto}}
+@media(max-width:760px){.g-grid{grid-template-columns:repeat(2,1fr)}.g-rank-sel{font-size:16px}.g-tag.obj{font-size:12px}}

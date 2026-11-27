@@ -253,7 +253,7 @@ function ensureStage() {
 <div class="g-rot"><button type="button" data-rot="-1" aria-label="向左轉">⟲</button><button type="button" id="gCompass" aria-label="回到預設視角"><i>▲</i></button><button type="button" data-rot="1" aria-label="向右轉">⟳</button></div>
 <button type="button" class="g-menubtn" id="gMenuBtn">☰ 選單</button>
 <div id="gPrompt" class="g-prompt hidden"></div>
-<div class="g-goto"><button type="button" data-go="town">🏘 住宅區</button><button type="button" data-go="house">🏠 我的家</button><button type="button" data-go="garden">🌷 花園</button><button type="button" data-go="meeting">🏛 會議室</button></div>
+<div class="g-goto"><button type="button" data-go="town">🏘 住宅區</button><button type="button" data-go="house">🏠 我的家</button><button type="button" data-go="garden">🌷 花園</button><button type="button" data-go="meeting">🏛 會議室</button><button type="button" data-go="lake">🎣 湖畔</button><button type="button" data-go="car">🚗 我的車</button></div>
 <div id="gSheet" class="g-sheet hidden"></div>
 <div id="gMenu" class="g-menu hidden"><div class="g-menu-head"><b>🏡 我的家園</b><button type="button" id="gMenuX" aria-label="關閉選單">×</button></div><div class="g-menu-body"><div id="gPanel"></div><div class="game-rank"><div class="bar"><i id="gRankBar"></i></div><span id="gNext"></span></div></div></div>
 <div id="gDlg" class="g-dlg hidden"></div>
@@ -285,8 +285,9 @@ function startLoop() {
       theme: () => { const lv = sceneOf(rank); return { ...SCENES[lv], lv, tier: lv, rank }; },
       look: () => look(state.equipped), deco: () => state.deco | 0, cats: () => cats, allowed, openCat, openView };
     if (zone === "town") {
-      selfHouse(); startPresence();
-      world = createTown({ ...base, scenes: SCENES, uid: user.uid, myName: user.displayName || "我", houses: houseList, houseVer: () => houseVer + ":" + sceneOf(rank) + ":" + (state.deco | 0), others: othersNow, report, enterHome: () => setZone("home", "house"), spawn: spawnAt });
+      fishLoad(); selfHouse(); startPresence();
+      world = createTown({ ...base, scenes: SCENES, uid: user.uid, myName: user.displayName || "我", houses: houseList, houseVer: () => houseVer + ":" + sceneOf(rank) + ":" + (state.deco | 0) + ":" + parkedIds().join(","), others: othersNow, report, enterHome: () => setZone("home", "house"), spawn: spawnAt,
+        note, catchFish, fishCount: () => basket.length, fishValue, sellFish, openFish, award });
       spawnAt = "";
     } else {
       stopPresence();
@@ -298,6 +299,25 @@ function startLoop() {
   clearInterval(waterT); waterT = setInterval(paintWater, 1000); paintWater();
   world.refresh(); world.start();
 }
+/* ═════════ 釣魚：魚簍（存在本機瀏覽器，賣出時才領 coin）═════════ */
+const FISH = [{ name: "小鯽魚", col: "#ff8a5c", value: 3, w: 45 }, { name: "金鱸魚", col: "#e0a84a", value: 6, w: 28 }, { name: "藍鰭魚", col: "#6fa8a0", value: 10, w: 16 }, { name: "彩虹鱒", col: "#e58aa8", value: 16, w: 8 }, { name: "黃金鯉", col: "#ffd24a", value: 40, w: 3 }];
+let basket = [];
+const fishKey = () => "unfinished.fish." + (user?.uid || "");
+const fishLoad = () => { try { const a = JSON.parse(localStorage.getItem(fishKey()) || "[]"); basket = Array.isArray(a) ? a.filter(f => f && typeof f.value === "number").slice(0, 500) : []; } catch (_) { basket = []; } };
+const fishSave = () => { try { localStorage.setItem(fishKey(), JSON.stringify(basket)); } catch (_) { /* 忽略 */ } };
+const fishValue = () => basket.reduce((a, f) => a + f.value, 0);
+function catchFish() {
+  let r = Math.random() * FISH.reduce((a, f) => a + f.w, 0), f = FISH[0]; for (const x of FISH) { if ((r -= x.w) < 0) { f = x; break; } }
+  basket.push({ name: f.name, col: f.col, value: f.value }); fishSave(); note(`釣到 ${f.name}！魚簍 ${basket.length} 條`); return f;
+}
+function sellFish() { if (!basket.length) { note("魚簍是空的"); return; } const v = fishValue(), n = basket.length; basket = []; fishSave(); award(v, `賣出 ${n} 條魚`); if (tab === "fish") paintPanel(); }
+const openFish = () => openMenu("fish");
+function paintFish() {
+  const by = {}; basket.forEach(f => { (by[f.name] ||= { f, n: 0 }).n++; });
+  $("gBody").innerHTML = `<p class="form-hint">在湖邊或小木橋的釣魚點釣魚，釣到的魚放進魚簍；走到湖邊的魚販攤位，或在這裡按「全部賣出」換 coin。</p>${Object.values(by).map(({ f, n }) => `<div class="member-row"><div><b>${esc(f.name)} × ${n}</b><small>每條 ${f.value} coin</small></div></div>`).join("") || "<div class='empty-state'>魚簍是空的，去湖邊釣魚吧！</div>"}<button class="btn btn-primary" data-sell ${basket.length ? "" : "disabled"} style="margin-top:12px">全部賣出 +${fishValue()} coin</button>`;
+  $("gBody").querySelector("[data-sell]")?.addEventListener("click", sellFish);
+}
+
 /* ═════════ 住宅區：區域切換、在線玩家同步 ═════════ */
 const PUSH_GAP = 1500, SEEN_MS = 35000;
 let zone = "town", spawnAt = "", houseVer = 0, joinedAt = 0, presUnsub = null, presReady = Promise.resolve(), meRep = null, lastPush = 0, pushT = null;
@@ -305,18 +325,19 @@ const resMap = new Map(), onMap = new Map();
 const lookKey = e => [e.breed, e.skin, e.hair, e.outfit, e.accessory].join("|");
 function selfHouse() {
   if (!user) return; const old = resMap.get(user.uid);
-  resMap.set(user.uid, { uid: user.uid, name: user.displayName || "我", tier: sceneOf(rank), deco: state?.deco | 0, joined: old?.joined || joinedAt || (joinedAt = Date.now()) });
+  resMap.set(user.uid, { uid: user.uid, name: user.displayName || "我", tier: sceneOf(rank), deco: state?.deco | 0, cars: parkedIds(), joined: old?.joined || joinedAt || (joinedAt = Date.now()) });
 }
 function ingest(id, d, live) {
   if (!d || typeof d.x !== "number") return;
   const me = id === user?.uid, prev = resMap.get(id);
-  const nh = me ? { uid: id, name: user.displayName || "我", tier: sceneOf(rank), deco: state?.deco | 0, joined: d.joined || prev?.joined || 0 }
-    : { uid: id, name: d.name || "住戶", tier: d.tier | 0, deco: d.deco | 0, joined: d.joined || 0 };
-  if (!prev || prev.tier !== nh.tier || prev.deco !== nh.deco || prev.name !== nh.name || prev.joined !== nh.joined) houseVer++;
+  const cars = me ? parkedIds() : (Array.isArray(d.cars) ? d.cars.filter(c => CAR_BY[c]).slice(0, 2) : []);
+  const nh = me ? { uid: id, name: user.displayName || "我", tier: sceneOf(rank), deco: state?.deco | 0, cars, joined: d.joined || prev?.joined || 0 }
+    : { uid: id, name: d.name || "住戶", tier: d.tier | 0, deco: d.deco | 0, cars, joined: d.joined || 0 };
+  if (!prev || prev.tier !== nh.tier || prev.deco !== nh.deco || prev.name !== nh.name || prev.joined !== nh.joined || (prev.cars || []).join() !== cars.join()) houseVer++;
   resMap.set(id, nh);
   if (me) return;
   const lk = d.look || {};
-  onMap.set(id, { uid: id, name: nh.name, look: look(lk), key: lookKey(lk), x: d.x, y: d.y, tx: typeof d.tx === "number" ? d.tx : d.x, ty: typeof d.ty === "number" ? d.ty : d.y, yaw: d.yaw || 0, mode: d.mode || "idle", seat: d.seat | 0, t: d.t || 0, seen: live || Date.now() - (d.t || 0) < SEEN_MS ? Date.now() : 0 });
+  onMap.set(id, { uid: id, name: nh.name, look: look(lk), key: lookKey(lk), x: d.x, y: d.y, tx: typeof d.tx === "number" ? d.tx : d.x, ty: typeof d.ty === "number" ? d.ty : d.y, yaw: d.yaw || 0, mode: d.mode || "idle", seat: d.seat | 0, cs: d.cs && typeof d.cs === "object" ? d.cs : null, t: d.t || 0, seen: live || Date.now() - (d.t || 0) < SEEN_MS ? Date.now() : 0 });
 }
 const houseList = () => { selfHouse(); return [...resMap.values()].sort((a, b) => (a.joined - b.joined) || (a.uid < b.uid ? -1 : 1)); };
 const othersNow = () => { const now = Date.now(), a = []; onMap.forEach(p => { if (now - p.seen < SEEN_MS && p.mode !== "away") a.push(p); }); return a; };
@@ -342,7 +363,7 @@ async function pushPresence() {
   const e = state.equipped, s = meRep, r1 = v => Math.round(v * 10) / 10;
   try {
     await setDoc(doc(db, "presence", user.uid), {
-      name: (user.displayName || "住戶").slice(0, 40), tier: sceneOf(rank), deco: state.deco | 0,
+      name: (user.displayName || "住戶").slice(0, 40), tier: sceneOf(rank), deco: state.deco | 0, cars: parkedIds(), cs: s.cs && typeof s.cs === "object" ? s.cs : {},
       look: { breed: e.breed || "", skin: e.skin || "", hair: e.hair || "", outfit: e.outfit || "", accessory: e.accessory || "" },
       x: r1(s.x), y: r1(s.y), tx: r1(s.tx), ty: r1(s.ty), yaw: r1(s.yaw || 0), mode: s.mode, seat: s.seat | 0, t: Date.now(), joined: joinedAt || Date.now()
     });
@@ -364,7 +385,7 @@ function setZone(z, spawn) {
 }
 function go(k) {
   if (k === "town") { zone === "town" ? world.goto("house") : setZone("town"); }
-  else if (k === "meeting") { zone === "town" ? world.goto("meeting") : setZone("town", "meeting"); }
+  else if (k === "meeting" || k === "lake" || k === "car") { zone === "town" ? world.goto(k) : setZone("town", k); }
   else { zone === "home" ? world.goto(k) : setZone("home", k); }
 }
 
@@ -375,10 +396,10 @@ export function render() {
 }
 function paintPanel() {
   const root = $("gPanel"); if (!root || !state) return;
-  const tabs = [["style", "造型商店"], ["deco", "房子裝潢"], ["car", "車庫"], ["reward", "獎勵兌換"], ["task", "任務與獎銜"]];
+  const tabs = [["style", "造型商店"], ["deco", "房子裝潢"], ["car", "車庫"], ["reward", "獎勵兌換"], ["fish", "魚簍"], ["task", "任務與獎銜"]];
   root.innerHTML = `<div class="g-tabs">${tabs.map(([k, n]) => `<button class="g-tab${tab === k ? " active" : ""}" data-gtab="${k}">${n}</button>`).join("")}</div><div id="gBody"></div>`;
   root.querySelectorAll("[data-gtab]").forEach(b => b.onclick = () => { tab = b.dataset.gtab; paintPanel(); });
-  if (tab === "style") paintStyle(); else if (tab === "deco") paintDeco(); else if (tab === "car") paintCars(); else if (tab === "reward") paintRewards(); else paintTasks();
+  if (tab === "style") paintStyle(); else if (tab === "deco") paintDeco(); else if (tab === "car") paintCars(); else if (tab === "reward") paintRewards(); else if (tab === "fish") paintFish(); else paintTasks();
 }
 /* ═════════ 房子外觀裝潢：看廣告＝學習指定分類內一個「沒學過、沒用過」的檔案 ═════════ */
 async function loadAds() {

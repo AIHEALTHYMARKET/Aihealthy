@@ -1,14 +1,11 @@
-/* ═════════ 家園大地圖（Q 版風格；可旋轉、俯仰、縮放）═════════
-   一整塊平面 640×760：
-   ・中央偏北：角色的房子（含完整屋頂；依獎銜越蓋越大、越高級）
-   ・東側：停車位（可用 coin 買車、換車）
-   ・東北遠處：半開放式宮廷風會議室
-   ・南邊遠處：圍籬花園（花圃數量隨獎銜增加；澆水、種花種樹、收成賺 coin）
-   操作：點地面走路／點物品互動；單指左右拖曳＝旋轉、上下拖曳＝俯仰；雙指（或滾輪）＝縮放。
-   繪圖：圓潤鮮豔的 rect／disc 與 Q 版貓咪角色來自 cat.js。 */
-import { rect, disc, shade, vivid, drawChar as catChar } from "./cat.js";
+/* ═════════ 家園大地圖（真 3D 版：three.js）═════════
+   所有物件（房子、家具、車、花草樹木、噴泉、泳池、宮廷會議室、Q 版貓咪）都是真正的 3D 模型，
+   有光影與陰影，可 360° 旋轉、俯仰、縮放。地圖邏輯（房子等級、花園、停車位、會議室座位、尋路）與先前相同，
+   因此 game.js、cat.js、Firestore 規則都不用改。
+   操作：點地面走路／點物品互動；單指拖曳＝旋轉與俯仰；雙指或滾輪＝縮放。 */
+import * as THREE from "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js";
+import { shade, vivid, BREEDS } from "./cat.js";
 
-export const W = 144, H = 240;
 export const WW = 640, WH = 760, GY = 200;      // GY：花園整體往南移的距離
 const R_BODY = 5, DOOR_X = 320, HY = 160;
 const HW = [130, 150, 176, 200, 226, 252, 280], HH = [96, 104, 114, 124, 134, 144, 156];
@@ -17,23 +14,72 @@ export const PLOT_POS = Array.from({ length: 18 }, (_, i) => ({ x: 56 + (i % 6) 
 const PAV = { x0: 456, y0: 24, x1: 626, y1: 140 };
 const PAD = { x0: 476, y0: 204, x1: 594, y1: 306 };
 const SPOTS = [{ x: 535, y: 248 }, { x: 535, y: 290 }];
-
-// 屋頂：每個房子等級一種造型
+// 屋頂：每個房子等級一種造型（h＝屋頂高度）
 const ROOF = [
-  { style: "gable", h: 12, col: "#7a4a2a" },
-  { style: "gable", h: 18, col: "#b5432e", chim: 1 },
-  { style: "hip", h: 24, col: "#5b6f8c", chim: 1 },
-  { style: "hip", h: 28, col: "#b5532f", chim: 2 },
-  { style: "flat", h: 7, col: "#e8ecf2", glass: 1 },
+  { style: "gable", h: 16, col: "#7a4a2a" },
+  { style: "gable", h: 22, col: "#b5432e", chim: 1 },
+  { style: "hip", h: 28, col: "#5b6f8c", chim: 1 },
+  { style: "hip", h: 32, col: "#b5532f", chim: 2 },
+  { style: "flat", h: 4, col: "#e8ecf2" },
   { style: "hip", h: 34, col: "#3f8f7a", tower: 1, chim: 1 },
-  { style: "hip", h: 42, col: "#b3202f", palace: 1 }
+  { style: "hip", h: 40, col: "#b3202f", palace: 1 }
 ];
-
-const R = rect;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const C = c => new THREE.Color(vivid(c));
 
-/* ───────── 角色：Q 版貓咪（來自 cat.js；舊資料沒有 fur 時用 skin 的顏色當毛色）───────── */
-export const drawChar = (g, cx, fy, L, ...a) => catChar(g, cx, fy, L.fur ? L : { ...L, fur: { color: L.skin.color } }, ...a);
+/* ───────── 3D 積木：把很多小立體合併成一個 Mesh（頂點著色，效能好）───────── */
+const UB = new THREE.BoxGeometry(1, 1, 1), US = new THREE.SphereGeometry(1, 14, 10), UC = new THREE.CylinderGeometry(1, 1, 1, 16), UK = new THREE.ConeGeometry(1, 1, 16), UK4 = new THREE.ConeGeometry(1, 1, 4), UH = new THREE.SphereGeometry(1, 18, 8, 0, Math.PI * 2, 0, Math.PI / 2);
+const MAT = new THREE.MeshLambertMaterial({ vertexColors: true });
+const MATG = new THREE.MeshLambertMaterial({ vertexColors: true, transparent: true, opacity: 0.42, depthWrite: false });
+const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler(), _p = new THREE.Vector3(), _s = new THREE.Vector3(), _n3 = new THREE.Matrix3(), _v = new THREE.Vector3();
+class Bld {
+  constructor(cen) { this.v = []; this.n = []; this.c = []; this.i = []; this.o = 0; this.cen = cen || [0, 0, 0]; }
+  geo(g, col, x, y, z, sx, sy, sz, rx = 0, ry = 0, rz = 0) {
+    _e.set(rx, ry, rz); _q.setFromEuler(_e); _m.compose(_p.set(x, y, z), _q, _s.set(sx, sy, sz)); _n3.getNormalMatrix(_m);
+    const P = g.attributes.position, N = g.attributes.normal, cl = C(col);
+    for (let k = 0; k < P.count; k++) {
+      _v.fromBufferAttribute(P, k).applyMatrix4(_m); this.v.push(_v.x, _v.y, _v.z);
+      _v.fromBufferAttribute(N, k).applyMatrix3(_n3).normalize(); this.n.push(_v.x, _v.y, _v.z);
+      this.c.push(cl.r, cl.g, cl.b);
+    }
+    const ix = g.index; if (ix) for (let k = 0; k < ix.count; k++) this.i.push(ix.getX(k) + this.o); else for (let k = 0; k < P.count; k++) this.i.push(k + this.o);
+    this.o += P.count; return this;
+  }
+  box(c, w, h, d, x = 0, y = 0, z = 0, rx, ry, rz) { return this.geo(UB, c, x, y + h / 2, z, w, h, d, rx, ry, rz); }       // y＝底部
+  ell(c, a, b, d, x = 0, y = 0, z = 0, rx, ry, rz) { return this.geo(US, c, x, y, z, a, b, d, rx, ry, rz); }               // y＝中心
+  ball(c, r, x = 0, y = 0, z = 0) { return this.geo(US, c, x, y, z, r, r, r); }
+  cyl(c, r, h, x = 0, y = 0, z = 0, rx, ry, rz) { return this.geo(UC, c, x, y + h / 2, z, r, h, r, rx, ry, rz); }
+  cone(c, r, h, x = 0, y = 0, z = 0, rx, ry, rz) { return this.geo(UK, c, x, y + h / 2, z, r, h, r, rx, ry, rz); }
+  pyr(c, r, h, x = 0, y = 0, z = 0) { return this.geo(UK4, c, x, y + h / 2, z, r, h, r, 0, Math.PI / 4, 0); }
+  dome(c, r, x = 0, y = 0, z = 0, sy = 1) { return this.geo(UH, c, x, y, z, r, r * sy, r); }
+  tcyl(c, rb, rt, h, x = 0, y = 0, z = 0) { return this.geo(new THREE.CylinderGeometry(rt, rb, 1, 16), c, x, y + h / 2, z, 1, h, 1); }
+  tor(c, R, t, x = 0, y = 0, z = 0, rx, ry, rz, arc) { return this.geo(new THREE.TorusGeometry(R, t, 6, arc ? 12 : 20, arc || Math.PI * 2), c, x, y, z, 1, 1, 1, rx, ry, rz); }
+  tri(c, A, B, D) {
+    let nx = (B[1] - A[1]) * (D[2] - A[2]) - (B[2] - A[2]) * (D[1] - A[1]), ny = (B[2] - A[2]) * (D[0] - A[0]) - (B[0] - A[0]) * (D[2] - A[2]), nz = (B[0] - A[0]) * (D[1] - A[1]) - (B[1] - A[1]) * (D[0] - A[0]);
+    const mx = (A[0] + B[0] + D[0]) / 3 - this.cen[0], my = (A[1] + B[1] + D[1]) / 3 - this.cen[1], mz = (A[2] + B[2] + D[2]) / 3 - this.cen[2];
+    if (nx * mx + ny * my + nz * mz < 0) { [B, D] = [D, B]; nx = -nx; ny = -ny; nz = -nz; }
+    const l = Math.hypot(nx, ny, nz) || 1, cl = C(c);
+    for (const p of [A, B, D]) { this.v.push(p[0], p[1], p[2]); this.n.push(nx / l, ny / l, nz / l); this.c.push(cl.r, cl.g, cl.b); this.i.push(this.o++); }
+    return this;
+  }
+  quad(c, A, B, D, E) { return this.tri(c, A, B, D).tri(c, A, D, E); }
+  mesh(mat = MAT, shadow = true) {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.Float32BufferAttribute(this.v, 3)); g.setAttribute("normal", new THREE.Float32BufferAttribute(this.n, 3)); g.setAttribute("color", new THREE.Float32BufferAttribute(this.c, 3)); g.setIndex(this.i);
+    const m = new THREE.Mesh(g, mat); m.castShadow = shadow; m.receiveShadow = true; return m;
+  }
+}
+const mesh3 = fn => { const b = new Bld(); fn(b); return b.mesh(); };
+// 模型工廠：fn(b＝實心積木, gl＝玻璃積木, g＝群組, T＝主題顏色, ob＝物件)；g.userData.upd(t) 可做動畫
+const mk3 = fn => (T, ob) => { const g = new THREE.Group(), b = new Bld(), gl = new Bld(); fn(b, gl, g, T || {}, ob || {}); if (b.i.length) g.add(b.mesh()); if (gl.i.length) g.add(gl.mesh(MATG, false)); return g; };
+// 會動的螢幕（小畫布貼圖）
+function screenPlane(w, h, draw, fps = 3) {
+  const cv = document.createElement("canvas"); cv.width = 128; cv.height = Math.max(8, Math.round(128 * h / w));
+  const cx = cv.getContext("2d"), tx = new THREE.CanvasTexture(cv); tx.colorSpace = THREE.SRGBColorSpace;
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map: tx })); let lf = -1;
+  m.userData.tick = t => { const f = Math.floor(t * fps / 1000); if (f === lf) return; lf = f; draw(cx, cv.width, cv.height, f); tx.needsUpdate = true; };
+  m.userData.tick(0); return m;
+}
 
 /* ───────── 植物（花與樹）───────── */
 const FL = (id, name, need, coin, minRank, c1, c2, big) => ({ id, name, kind: "flower", need, coin, minRank, c1, c2, big: !!big });
@@ -55,44 +101,33 @@ export const PLANTS = [
   TR("gold", "黃金樹", 320, 700, 9, "#f6d365", "#fff3b0")
 ];
 export const PLANT_BY = Object.fromEntries(PLANTS.map(p => [p.id, p]));
-// 只要種下去，至少是「幼苗」階段（1），不會是看不到的空地
+// 只要種下去，至少是「幼苗」階段（1）
 export const stageOf = (slot, P) => { const f = slot.w / P.need; return f >= 1 ? 4 : f >= 0.66 ? 3 : f >= 0.33 ? 2 : 1; };
-const plantH = (P, s) => (P.kind === "tree" ? [8, 16, 26, 36, 44] : [8, 12, 18, 22, 28])[s];
-// 畫在 32×46 的格子裡，底部中央＝地面
-export function drawPlant(g, P, s, t) {
-  const cx = 16, gy = 46;
-  if (s <= 0) { R(g, "#6b4a2a", cx - 4, gy - 3, 8, 3); R(g, "#7a5a36", cx - 2, gy - 4, 4, 1); return; }
-  R(g, "#5a3e26", cx - 6, gy - 2, 12, 2); R(g, "#7a5a36", cx - 4, gy - 3, 8, 1);   // 土堆
+const plantH = (P, s) => (P.kind === "tree" ? [8, 18, 28, 38, 46] : [8, 14, 20, 24, 30])[s];
+function plantMesh(P, s) {
+  const b = new Bld(), tag = () => { b.box("#a77c4a", 0.9, 7, 0.9, 7.5, 1.5, 2); b.box(P.c1, 3.6, 3.2, 0.9, 7.5, 6, 2); };
+  b.cyl("#5a3e26", 7.5, 1.6, 0, 0, 0); b.cyl("#7a5a36", 5.8, 1.3, 0, 1.6, 0);
   if (P.kind === "tree") {
-    if (s === 1) {   // 小樹苗：細幹＋三片嫩葉＋彩色小木牌（顏色＝樹種）
-      R(g, "#6b4426", cx - 1, gy - 9, 2, 7);
-      R(g, "#5fd16a", cx - 3, gy - 13, 6, 3); R(g, "#4caf50", cx - 5, gy - 11, 4, 3); R(g, "#4caf50", cx + 1, gy - 11, 4, 3); R(g, "#9be08a", cx - 1, gy - 15, 2, 2);
-      R(g, "#a77c4a", cx + 7, gy - 9, 1, 8); R(g, P.c1, cx + 6, gy - 12, 3, 3);
-      return;
+    if (s === 1) { b.cyl("#6b4426", 1, 8, 0, 2, 0); b.ell("#5fd16a", 3.2, 1.3, 2.2, 0, 11.5, 0); b.ell("#4caf50", 3.4, 1.2, 2.2, -2.8, 8.4, 0, 0, 0, 0.45); b.ell("#4caf50", 3.4, 1.2, 2.2, 2.8, 8.4, 0, 0, 0, -0.45); b.ball("#9be08a", 1.5, 0, 13, 0); tag(); }
+    else {
+      const th = [0, 8, 14, 22, 28][s], tr = [0, 1, 1.7, 2.2, 2.6][s], cr = [0, 0, 6, 9, 12.5][s], cy = 2 + th + cr * 0.55;
+      b.tcyl("#6b4426", tr * 1.3, tr, th, 0, 2, 0); b.ball(shade(P.c1, 0.84), cr, 0.8, cy - 0.8, 0.5); b.ball(P.c1, cr * 0.92, -0.8, cy + 0.6, -0.4);
+      if (s >= 3) b.ball(shade(P.c1, 1.1), cr * 0.6, cr * 0.45, cy + cr * 0.35, cr * 0.25);
+      if (s === 4) [[0.9, 0.2, 0.4], [-0.7, 0.4, 0.7], [0.1, -0.2, 0.95], [0.6, 0.7, 0.3], [-0.95, 0, 0.2], [0.5, -0.5, -0.7]].forEach(([dx, dy, dz]) => b.ball(P.c2, 1.4, dx * cr, cy + dy * cr, dz * cr));
     }
-    const th = [0, 6, 14, 22, 28][s], tw = [0, 2, 3, 4, 4][s], cr = [0, 0, 6, 9, 12][s];
-    R(g, "#6b4426", cx - Math.floor(tw / 2), gy - th, tw, th);
-    const cy = gy - th - cr + 2;
-    disc(g, shade(P.c1, 0.82), cx + 1, cy + 1, cr); disc(g, P.c1, cx - 1, cy - 1, cr - 1);
-    if (s === 4) [[-5, -3], [4, -5], [0, 2], [-3, 5], [6, 1], [2, -8], [-7, 2]].forEach(([dx, dy]) => R(g, P.c2, cx + dx * cr / 12, cy + dy * cr / 12, 2, 2));
-    return;
+  } else {
+    const sh = [0, 6, 12, 17, 22][s], y = 1.5 + sh;
+    b.cyl("#3f9a49", 0.9, sh, 0, 1.5, 0); b.ell("#4caf50", 3.2, 0.8, 1.7, -3, 1.5 + sh * 0.4, 0, 0, 0, 0.5); b.ell("#4caf50", 3.2, 0.8, 1.7, 3, 1.5 + sh * 0.55, 0, 0, 0, -0.5);
+    if (s === 1) { b.ell("#79c46b", 2.6, 1, 1.4, -2.4, y + 1, 0, 0, 0, 0.6); b.ell("#79c46b", 2.6, 1, 1.4, 2.4, y + 1, 0, 0, 0, -0.6); tag(); }
+    else if (s === 2) b.ball("#79c46b", 2.2, 0, y + 1.2, 0);
+    else if (s === 3) { b.ball(P.c1, 2.6, 0, y + 1.6, 0); b.ell("#4caf50", 3, 1, 3, 0, y - 0.4, 0); }
+    else {
+      const n = P.big ? 12 : 6, r = P.big ? 5 : 3.4;
+      for (let k = 0; k < n; k++) { const a = k * Math.PI * 2 / n; b.ell(P.c1, P.big ? 2.8 : 2.3, 1, P.big ? 2.8 : 2.3, Math.cos(a) * r, y + 1.5, Math.sin(a) * r, 0, -a, 0.15); }
+      b.ell(P.c2, P.big ? 4.2 : 2.4, 1.6, P.big ? 4.2 : 2.4, 0, y + 2, 0);
+    }
   }
-  const sh = [0, 6, 12, 16, 20][s];
-  R(g, "#3f9a49", cx - 1, gy - sh, 2, sh);
-  if (s === 1) {     // 幼苗：兩片大嫩葉＋心形新芽＋彩色小木牌
-    R(g, "#79c46b", cx - 5, gy - sh + 1, 4, 3); R(g, "#79c46b", cx + 1, gy - sh + 1, 4, 3); R(g, "#9be08a", cx - 2, gy - sh - 3, 4, 3); R(g, "#b6f0a6", cx - 1, gy - sh - 4, 2, 1);
-    R(g, "#a77c4a", cx + 7, gy - 9, 1, 8); R(g, P.c1, cx + 6, gy - 12, 3, 3);
-    return;
-  }
-  R(g, "#4caf50", cx - 5, gy - Math.floor(sh / 2), 4, 2); R(g, "#4caf50", cx + 1, gy - Math.floor(sh / 2) - 2, 4, 2);
-  if (s === 2) R(g, "#79c46b", cx - 2, gy - sh - 3, 4, 3);
-  else if (s === 3) { R(g, P.c1, cx - 2, gy - sh - 4, 4, 4); R(g, "#79c46b", cx - 3, gy - sh, 6, 2); }
-  else {
-    const y = gy - sh - 4, d = P.big ? 5 : 4;
-    R(g, P.c1, cx - 1, y - d, 3, 3); R(g, P.c1, cx - 1, y + 2, 3, 3); R(g, P.c1, cx - d, y - 1, 3, 3); R(g, P.c1, cx + d - 2, y - 1, 3, 3);
-    if (P.big) { R(g, P.c1, cx - 4, y - 4, 2, 2); R(g, P.c1, cx + 3, y - 4, 2, 2); R(g, P.c1, cx - 4, y + 3, 2, 2); R(g, P.c1, cx + 3, y + 3, 2, 2); R(g, P.c2, cx - 3, y - 3, 7, 7); }
-    else R(g, P.c2, cx - 2, y - 2, 4, 4);
-  }
+  return b.mesh();
 }
 
 /* ───────── 車子（可用 coin 購買）───────── */
@@ -115,93 +150,281 @@ export const CARS = [
   { id: "car_heli", name: "皇家直升機", price: 20000, minRank: 11 }
 ];
 export const CAR_BY = Object.fromEntries(CARS.map(c => [c.id, c]));
-// 在 cw×ch 的小畫布中央畫出某台車（給車庫商店預覽用）
-export function drawCarPreview(g, id, cw, ch, t) {
-  const a = ART[id]; if (!a) return;
-  g.save(); g.translate(Math.round((cw - a.w) / 2), ch - a.h - 2); a.draw(g, t || 0, {}); g.restore();
-}
 
-/* ───────── 物品圖（w×h 的格子，底部中央＝地面位置）───────── */
+/* ───────── 3D 物品模型表：MODEL[id] = { w, h, mk } ───────── */
+const MODEL = {}, def = (id, w, h, fn) => { MODEL[id] = { w, h, mk: mk3(fn) }; };
 const BOOKS = ["#c33", "#3a6fd0", "#e8c15a", "#3a9e4d", "#8a4fc3"];
-function car(g, w, Ht, bh, ch, cw, cx, body, glass) {
-  R(g, "#00000040", 1, Ht - 2, w - 2, 2);
-  R(g, body, 0, Ht - 3 - bh, w, bh); R(g, body, cx, Ht - 3 - bh - ch, cw, ch);
-  R(g, glass, cx + 1, Ht - 3 - bh - ch + 1, cw - 2, ch - 1); R(g, body, cx + Math.floor(cw / 2), Ht - 3 - bh - ch + 1, 1, ch - 1);
-  R(g, "#ffe58a", w - 2, Ht - 3 - bh + 1, 2, 2); R(g, "#d33", 0, Ht - 3 - bh + 1, 2, 2);
-  for (const x of [4, w - 10]) { R(g, "#15181f", x, Ht - 6, 6, 6); R(g, "#9aa3b0", x + 2, Ht - 4, 2, 2); }
+const WHL = "#15181f";
+const wheel = (b, x, y, z, r, sign) => { b.geo(UC, WHL, x, y, z, r, 3.6, r, Math.PI / 2, 0, 0); b.geo(UC, "#aab3bf", x, y, z + sign * 1.9, r * 0.55, 0.6, r * 0.55, Math.PI / 2, 0, 0); };
+
+/* —— 房子裡 —— */
+def("pc", 40, 42, (b, gl, g, T) => {
+  b.box(T.desk, 40, 3, 24, 0, 19, 0); for (const x of [-17, 17]) for (const z of [-8, 8]) b.box(T.deskD, 3, 19, 3, x, 0, z); b.box(T.deskD, 12, 12, 20, 10, 7, 0);
+  b.box("#555d6e", 5, 4, 3, 0, 22, -5); b.box("#2a2f3c", 21, 15, 2.5, 0, 26, -5); b.box("#e8ecf2", 13, 1, 4, 0, 22, 5); b.box("#c9d0da", 3, 1, 4, 10, 22, 5);
+  const s = screenPlane(18, 12, (x, w, h, f) => { x.fillStyle = "#111826"; x.fillRect(0, 0, w, h); ["#7fe3a8", "#7fb8ff", "#ffd86b"].forEach((c, i) => { x.fillStyle = c; x.fillRect(8, 8 + i * 22, 20 + ((i * 37 + f * 23) % 80), 10); }); }, 2);
+  s.position.set(0, 33.5, -3.7); g.add(s); g.userData.upd = t => s.userData.tick(t);
+});
+def("notebook", 22, 24, (b, gl, g, T) => {
+  b.box(T.desk, 22, 2.5, 16, 0, 12, 0); for (const x of [-8, 8]) for (const z of [-5, 5]) b.box(T.deskD, 2.5, 12, 2.5, x, 0, z);
+  b.box("#c9a45e", 14, 1.4, 10, 0, 14.5, 0); b.box("#fff", 6, 0.8, 9, -3.2, 15.9, 0, 0, 0, 0.06); b.box("#fff", 6, 0.8, 9, 3.2, 15.9, 0, 0, 0, -0.06); b.cyl("#ffd24a", 0.6, 7, 8, 15, 4, Math.PI / 2, 0.6, 0);
+});
+def("shelf", 24, 42, b => {
+  b.box("#5a3a22", 24, 42, 1.2, 0, 0, -3.4); for (const x of [-11.3, 11.3]) b.box("#5a3a22", 1.4, 42, 8, x, 0, 0); for (let r = 0; r < 5; r++) b.box("#6b4426", 24, 1.4, 8, 0, r * 10, 0);
+  for (let r = 0; r < 4; r++) for (let i = 0; i < 5; i++) b.box(BOOKS[(r * 2 + i) % 5], 3, 7 + (i % 2), 5, -8 + i * 4, r * 10 + 1.4, 0.5);
+});
+def("kitchen", 36, 34, (b, gl, g) => {
+  b.box("#e8edf2", 12, 34, 13, -12, 0, 0); b.box("#8a96a6", 1, 9, 1, -5.5, 19, 6.8); b.box("#8a96a6", 1, 6, 1, -5.5, 5, 6.8); b.box("#c5ccd6", 11, 0.6, 0.6, -12, 13, 6.6);
+  b.box("#c9a56a", 24, 15, 13, 6, 0, 0); b.box("#9c7a48", 25, 2, 14, 6, 15, 0); b.box("#6b4a2a", 20, 0.5, 0.5, 6, 7, 6.6);
+  b.cyl("#444b58", 3.2, 0.8, 0, 17, -1); b.cyl("#444b58", 3.2, 0.8, 11, 17, -1); b.cyl("#b0b8c4", 3.4, 5, 11, 17, -1); b.cyl("#8a96a6", 3.6, 0.8, 11, 22, -1); b.ball("#8a96a6", 0.8, 11, 23.2, -1);
+  const f = new THREE.Mesh(new THREE.ConeGeometry(1.3, 3, 6), new THREE.MeshBasicMaterial({ color: "#ffb347" })); f.position.set(0, 19, -1); g.add(f);
+  g.userData.upd = t => { f.scale.set(1, 0.7 + 0.5 * Math.abs(Math.sin(t / 120)), 1); };
+});
+def("sofa", 36, 20, b => {
+  b.box("#a15f80", 36, 8, 16, 0, 2, 0); b.box("#8b4f6b", 36, 12, 5, 0, 8, -6); for (const x of [-15.5, 15.5]) b.box("#6b3a52", 5, 13, 16, x, 2, 0);
+  b.box("#b8708f", 12, 3, 12, -6.5, 10, 1.5); b.box("#b8708f", 12, 3, 12, 6.5, 10, 1.5); for (const x of [-15, 15]) for (const z of [-6, 6]) b.cyl("#3a2616", 1.2, 2, x, 0, z);
+});
+def("tv", 28, 28, (b, gl, g) => {
+  b.box("#3a4560", 28, 9, 10, 0, 0, 0); b.box("#555d6e", 4, 3, 4, 0, 9, 0); b.box("#2a2f3c", 26, 16, 2.5, 0, 11, 0);
+  const s = screenPlane(22, 12, (x, w, h, f) => { x.fillStyle = "#0f1624"; x.fillRect(0, 0, w, h); x.fillStyle = ["#7fb8ff", "#e8c15a", "#7fe3a8"][f % 3]; x.fillRect(10 + (f * 17) % 60, 12, 40, 30); x.fillStyle = "#fff"; x.fillRect(10, h - 10, 60, 4); }, 2);
+  s.position.set(0, 19, 1.4); g.add(s); g.userData.upd = t => s.userData.tick(t);
+});
+def("piano", 36, 28, b => {
+  b.box("#16181f", 36, 5, 18, 0, 12, 0); b.box("#0b0c10", 30, 0.6, 12, 0, 17, -1); b.box("#16181f", 34, 1, 12, 0, 18, -4, -0.55, 0, 0);
+  for (const [x, z] of [[-15, -6], [15, -6], [0, 6]]) b.cyl("#16181f", 1.4, 12, x, 0, z); b.box("#f4f4f4", 30, 1.6, 5, 0, 14.5, 9); for (let i = 0; i < 7; i++) b.box("#16181f", 1.2, 1.2, 3, -12.6 + i * 4.2, 16, 8.2);
+  b.box("#3a2616", 14, 3, 6, 0, 5, 16); for (const x of [-5, 5]) b.box("#3a2616", 1.4, 5, 1.4, x, 0, 16);
+});
+def("aquarium", 30, 26, (b, gl, g) => {
+  b.box("#3a2616", 30, 8, 14, 0, 0, 0); gl.box("#4fb3e0", 28, 15, 12, 0, 8, 0); b.box("#e8d9a8", 28, 2, 12, 0, 8, 0); b.cone("#3a9e4d", 1.6, 8, -8, 10, 2); b.cone("#3a9e4d", 1.3, 6, 7, 10, -2); b.box("#555d6e", 30, 1.2, 14, 0, 23, 0);
+  const f = mesh3(k => { k.ell("#ff9f43", 2.4, 1.5, 1, 0, 0, 0); k.cone("#ff9f43", 1.5, 2.6, -2.2, -1.3, 0, 0, 0, Math.PI / 2); k.ball("#fff", 0.45, 1.4, 0.4, 0.8); }); g.add(f);
+  g.userData.upd = t => { f.position.set(Math.sin(t / 900) * 10, 15 + Math.sin(t / 500) * 1.6, 0); f.rotation.y = Math.cos(t / 900) > 0 ? 0 : Math.PI; };
+});
+/* —— 前院 —— */
+def("mailbox", 10, 22, b => { b.box("#6b4a2a", 2, 12, 2, 0, 0, 0); b.box("#c0392b", 10, 6, 7, 0, 12, 0); b.cyl("#c0392b", 3.5, 10, 0, 18, 0, 0, 0, Math.PI / 2); b.box("#fff", 0.8, 5, 2, 5.4, 14, 0); });
+def("lamp", 8, 38, b => { b.cyl("#2b3345", 3, 2, 0, 0, 0); b.cyl("#2b3345", 0.9, 28, 0, 2, 0); b.ball("#ffe58a", 3.6, 0, 31, 0); b.cone("#2b3345", 4.6, 3, 0, 33, 0); });
+def("tree", 28, 44, b => { b.tcyl("#6b4426", 3.2, 2, 26, 0, 0, 0); b.ell("#2f8a42", 11, 10, 11, 0, 28, 0); b.ball("#3a9e4d", 8, -5, 33, 3); b.ball("#3fae4a", 7, 5, 31, -3); b.ball("#2f8a42", 6, 0, 38, 0); });
+def("palm", 24, 52, (b, gl, g) => {
+  b.cyl("#a77c4a", 2.2, 40, 0, 0, 0, 0, 0, 0.07); b.ball("#6b4426", 1.6, 2, 38, 1.6); b.ball("#6b4426", 1.6, 3.6, 38, -1);
+  const lv = mesh3(k => { for (let i = 0; i < 7; i++) { const a = i * Math.PI * 2 / 7; k.geo(UB, "#2f9e4f", Math.cos(a) * 8, -1.5, Math.sin(a) * 8, 17, 1, 5.5, 0, -a, -0.45); } k.ell("#2f9e4f", 3, 2, 3, 0, 1, 0); });
+  lv.position.set(2.8, 41, 0); g.add(lv); g.userData.upd = t => { lv.rotation.z = Math.sin(t / 700) * 0.05; lv.rotation.x = Math.cos(t / 900) * 0.05; };
+});
+def("statue", 16, 40, b => { b.box("#c8d0dc", 14, 8, 14, 0, 0, 0); b.cyl("#f6d365", 4, 16, 0, 8, 0); b.ell("#f6d365", 6, 2.2, 3, 0, 22, 0); b.ball("#f6d365", 4.2, 0, 28.5, 0); b.cone("#e8a317", 3.8, 4, 0, 31.5, 0); });
+def("deckchair", 22, 14, b => { b.box("#3a9ad9", 12, 1.6, 9, -3, 4, 0); b.box("#f4f4f4", 12, 1.6, 9, 7, 6.5, 0, 0, 0, 0.7); for (const z of [-3.6, 3.6]) { b.box("#8a96a6", 1.6, 5, 1.6, -8, 0, z); b.box("#8a96a6", 1.6, 5, 1.6, 3, 0, z); } });
+def("well", 18, 24, b => {
+  b.tcyl("#8f98a6", 9, 8, 9, 0, 0, 0); b.cyl("#5fb8e8", 6.8, 0.5, 0, 8.6, 0); for (const x of [-8, 8]) b.box("#6b4426", 1.6, 16, 1.6, x, 0, 0);
+  b.box("#a77c4a", 12, 1, 13, -4.5, 15.5, 0, 0, 0, 0.5); b.box("#a77c4a", 12, 1, 13, 4.5, 15.5, 0, 0, 0, -0.5); b.cyl("#c9b99a", 0.4, 8, 0, 8, 0); b.cyl("#8a5a3a", 2, 2.5, 0, 6, 0);
+});
+def("scarecrow", 20, 38, b => {
+  b.box("#8a6a3a", 2, 30, 2, 0, 0, 0); b.box("#8a6a3a", 18, 2, 2, 0, 19, 0); b.box("#3b5fae", 8, 11, 5, 0, 12, 0); b.ball("#f1c9a5", 3.6, 0, 28, 0); b.cyl("#d9b44a", 5.5, 0.8, 0, 30.5, 0); b.cone("#d9b44a", 3, 4, 0, 31, 0);
+  for (const x of [-9, 9]) b.box("#d9b44a", 2, 3, 2, x, 16, 0);
+});
+def("greenhouse", 50, 40, (b, gl) => {
+  b.box("#8fb0b8", 50, 2, 30, 0, 0, 0); gl.box("#cfe9ef", 50, 16, 30, 0, 2, 0);
+  for (const x of [-24.5, -12, 0, 12, 24.5]) { b.box("#8fb0b8", 1.2, 17, 1.2, x, 2, 14.7); b.box("#8fb0b8", 1.2, 17, 1.2, x, 2, -14.7); }
+  gl.box("#cfe9ef", 27, 1, 30, -12.4, 22, 0, 0, 0, 0.5); gl.box("#cfe9ef", 27, 1, 30, 12.4, 22, 0, 0, 0, -0.5); b.box("#8fb0b8", 2, 1.4, 30, 0, 27.2, 0);
+  b.box("#6b7686", 8, 19, 1, 0, 2, 15.4); b.box("#a77c4a", 40, 4, 8, 0, 2, -8);
+  [[-14, "#e8523a"], [-4, "#f6c22e"], [8, "#ff6fa5"], [17, "#c77dff"]].forEach(([x, c]) => { b.cone("#3a9e4d", 3, 8, x, 6, -8); b.ball(c, 1.7, x, 14.6, -8); });
+});
+def("windmill", 26, 56, (b, gl, g) => {
+  b.tcyl("#e8e0d0", 9, 6, 28, 0, 0, 0); b.cone("#b5331f", 8, 10, 0, 28, 0); b.box("#6b4426", 5, 9, 1, 0, 0, 8.6); b.cyl("#555", 1.4, 6, 0, 33, 6, Math.PI / 2);
+  const bl = mesh3(k => { k.box("#c9a45e", 2, 38, 1, 0, -19, 0); k.box("#c9a45e", 38, 2, 1, -19, -1, 0); for (let i = 0; i < 4; i++) { const a = i * Math.PI / 2; k.geo(UB, "#fff", 4.5 * Math.cos(a) - 12 * Math.sin(a), 4.5 * Math.sin(a) + 12 * Math.cos(a), 0.4, 7, 14, 0.6, 0, 0, a); } });
+  bl.position.set(0, 34, 9.5); g.add(bl); g.userData.upd = t => { bl.rotation.z = -t / 600; };
+});
+/* —— 宮廷會議室 —— */
+def("pillar", 10, 46, b => { b.box("#f6d365", 10, 3, 10, 0, 0, 0); b.cyl("#a3162f", 4, 38, 0, 3, 0); b.cyl("#f6d365", 4.7, 1.2, 0, 20, 0); b.box("#f6d365", 10, 3, 10, 0, 41, 0); b.box("#c9a45e", 12, 2, 12, 0, 44, 0); });
+def("screen", 80, 44, (b, gl, g) => {
+  for (const x of [-36, 36]) b.box("#2b3345", 3, 8, 3, x, 0, 0); b.box("#2b3345", 80, 36, 2.4, 0, 8, 0);
+  const s = screenPlane(76, 32, (x, w, h, f) => { x.fillStyle = "#f4f6fa"; x.fillRect(0, 0, w, h); for (let i = 0; i < 6; i++) { const hh = 8 + ((i * 11 + f * 7) % 36); x.fillStyle = ["#3a6fd0", "#e8c15a", "#3a9e4d"][i % 3]; x.fillRect(8 + i * 19, h - 4 - hh, 12, hh); } x.fillStyle = "#9aa3b0"; x.fillRect(6, 6, 50, 3); x.fillRect(6, 12, 34, 3); }, 2);
+  s.position.set(0, 26, 1.4); g.add(s); g.userData.upd = t => s.userData.tick(t);
+});
+def("table", 100, 22, b => {
+  b.box("#a9744c", 100, 3, 24, 0, 15, -7); b.box("#8a5a3a", 98, 2, 22, 0, 13, -7); b.box("#a3162f", 92, 0.6, 14, 0, 18, -7); b.box("#f6d365", 100, 0.8, 0.8, 0, 18, 5); b.box("#f6d365", 100, 0.8, 0.8, 0, 18, -19);
+  for (const x of [-44, 44]) for (const z of [-14, 0]) b.cyl("#6b4426", 2.2, 13, x, 0, z);
+  for (const x of [-30, 0, 30]) { b.box("#e8ecf2", 9, 0.6, 6, x, 18.6, -3); b.box("#2b3345", 9, 6, 0.6, x, 19, -6.2, -0.35, 0, 0); b.box("#fff", 6, 0.2, 8, x + 6, 18.7, -11); }
+});
+def("chair", 14, 22, b => { b.box("#a3162f", 12, 2.5, 12, 0, 8, 0); b.box("#f6d365", 12.4, 0.5, 12.4, 0, 10.5, 0); b.box("#7a1f2f", 12, 11, 2, 0, 10.5, -5); for (const x of [-5, 5]) for (const z of [-5, 5]) b.box("#3a2616", 1.8, 8, 1.8, x, 0, z); });
+def("lantern", 10, 28, b => { b.cyl("#3a2616", 0.9, 20, 0, 0, 0); b.cyl("#f6d365", 3.2, 1, 0, 19.5, 0); b.ell("#d6402a", 4.3, 5, 4.3, 0, 23, 0); b.cyl("#f6d365", 3, 1, 0, 27, 0); b.cyl("#f6d365", 0.5, 4, 0, 15, 0); });
+/* —— 噴泉 —— */
+const fountainFn = n => (b, gl, g) => {
+  const R = 10 + n * 6; b.cyl("#8f98a6", R, 5, 0, 0, 0); b.cyl("#c8d0dc", R + 1, 1.5, 0, 5, 0); b.cyl("#5fb8e8", R - 1.5, 0.6, 0, 5.3, 0);
+  let y = 6; for (let i = 1; i <= n; i++) { const r = R * (1 - i * 0.3); b.cyl("#c8d0dc", 2.4, 7, 0, y, 0); y += 7; b.tcyl("#8f98a6", r, r * 0.6, 3.5, 0, y, 0); b.cyl("#5fb8e8", r * 0.8, 0.6, 0, y + 3.5, 0); y += 4; }
+  if (n >= 3) b.ball("#f6d365", 3, 0, y + 3, 0);
+  const ds = []; for (let k = 0; k < 8; k++) { const d = new THREE.Mesh(new THREE.SphereGeometry(0.9, 6, 5), new THREE.MeshBasicMaterial({ color: "#cdeefc" })); g.add(d); ds.push(d); }
+  g.userData.upd = t => ds.forEach((d, k) => { const p = ((t / 110) + k * 1.8) % 14, a = k * 1.3; d.position.set(Math.cos(a) * p * 0.55, y + 7 - (p - 7) * (p - 7) * 0.14 + (n < 3 ? 0 : 3), Math.sin(a) * p * 0.55); });
+};
+for (const n of [1, 2, 3]) def("fountain" + n, 20 + n * 12, 14 + n * 9, fountainFn(n));
+/* —— 房子外觀裝潢 —— */
+def("planter", 28, 18, b => {
+  b.box("#c0703a", 26, 7, 10, 0, 0, 0); b.box("#e0914f", 27, 1.2, 11, 0, 6.8, 0); b.box("#3fae4a", 24, 2, 8, 0, 7.8, 0);
+  [["#ff6fa5", -10], ["#ffd24a", -5], ["#ff8a5c", 0], ["#c77dff", 5], ["#ff6fa5", 10]].forEach(([c, x], i) => { b.cyl("#3fae4a", 0.5, 4, x, 9.8, 0); b.ball(c, 2.3, x, 14.4 + (i % 2), 0); b.ball("#fff3b0", 0.9, x, 15, 1.6); });
+});
+def("awning", 46, 28, b => {
+  for (const x of [-21, 21]) b.box("#8a5a3a", 2, 22, 2, x, 0, 6);
+  for (let i = 0; i < 6; i++) { b.box(i % 2 ? "#ffffff" : "#ff5a7a", 7.6, 1.2, 14, -19 + i * 7.6, 25, 1, 0.4, 0, 0); b.ball(i % 2 ? "#ffffff" : "#ff5a7a", 3.6, -19 + i * 7.6, 20.5, 7.5); }
+});
+def("arch", 52, 46, b => {
+  for (const x of [-24, 24]) b.box("#8a5a3a", 4, 30, 4, x, 0, 0);
+  for (let i = 0; i <= 10; i++) { const a = Math.PI * i / 10, x = -Math.cos(a) * 23, y = 30 + Math.sin(a) * 13; b.ball("#3fae4a", 3.3, x, y, 0); if (i % 2 === 0) b.ball(["#ff6fa5", "#ffd24a", "#c77dff"][(i / 2) % 3], 2, x, y + 1.8, 1.4); }
+  for (const y of [8, 16, 24]) for (const x of [-24, 24]) { b.ball("#3fae4a", 2.7, x, y, 0); b.ball(x < 0 ? "#ff6fa5" : "#ffd24a", 1.5, x, y + 1, 1.8); }
+});
+def("hedge", 22, 20, b => { b.box("#6b4a2a", 8, 4, 6, 0, 0, 0); b.ball("#2f9e4f", 6, -5, 8, 0); b.ball("#3fbf5f", 6, 5, 8, 0); b.ball("#3fbf5f", 7, 0, 11, 0); [[-5, 11, "#ff6fa5"], [3, 15, "#ffd24a"], [6, 10, "#ff6fa5"], [0, 10, "#fff"]].forEach(([x, y, c]) => b.ball(c, 1.4, x, y, 5.2)); });
+def("flagpole", 18, 58, (b, gl, g) => {
+  b.cyl("#a8801f", 4, 2, 0, 0, 0); b.cyl("#c8d0dc", 0.9, 50, 0, 2, 0); b.ball("#ffd24a", 2.2, 0, 53, 0);
+  const fl = mesh3(k => { k.box("#e8456b", 12, 7, 0.5, 6, 0, 0); k.ball("#ffd24a", 1.6, 7, 3.5, 0.4); }); fl.position.set(0.9, 44, 0); g.add(fl); g.userData.upd = t => { fl.rotation.y = Math.sin(t / 250) * 0.3; };
+});
+const bulbsModel = (w, wh) => ({
+  w, h: wh + 6, mk: mk3((b) => {
+    const n = Math.max(6, Math.round(w / 9)), cl = ["#ff5a7a", "#ffd24a", "#5fd3ff", "#7be37b"];
+    for (let i = 0; i <= n; i++) { const x = -w / 2 + 2 + i * (w - 4) / n, y = wh - 5 - Math.sin(Math.PI * ((i % 4) / 4)) * 3; b.ball(cl[i % 4], 1.9, x, y, 1); }
+    b.box("#333", w - 2, 0.4, 0.4, 0, wh - 3, 0.6);
+  })
+});
+/* —— 車子 —— */
+const CAR_SPEC = {
+  car_hatch: { len: 34, wid: 17, wr: 3.5, bh: 6, ch: 5.5, cl: 17, cx: -2, col: "#3a7bd5", gl: "#bfe6fb" },
+  car_sedan: { len: 42, wid: 18, wr: 3.6, bh: 6, ch: 5.5, cl: 22, cx: -3, col: "#aeb6c4", gl: "#bfe6fb" },
+  car_pickup: { len: 46, wid: 19, wr: 4, bh: 7, ch: 6, cl: 14, cx: 7, col: "#c0562b", gl: "#bfe6fb", bed: 1 },
+  car_van: { len: 48, wid: 20, wr: 3.6, bh: 9, ch: 8, cl: 38, cx: -2, col: "#2d8f6f", gl: "#bfe6fb" },
+  car_jeep: { len: 40, wid: 18, wr: 4.2, bh: 7, ch: 6, cl: 20, cx: 0, col: "#4f7a3a", gl: "#bfe6fb", jeep: 1 },
+  car_suv: { len: 44, wid: 19, wr: 4, bh: 10, ch: 7, cl: 30, cx: -2, col: "#222b3a", gl: "#9fc6e0" },
+  car_conv: { len: 42, wid: 18, wr: 3.4, bh: 6, ch: 0, cl: 0, cx: 0, col: "#1fb3a6", gl: "#bfe6fb", open: 1 },
+  car_retro: { len: 42, wid: 18, wr: 4, bh: 7, ch: 6, cl: 16, cx: -2, col: "#2b6a4f", gl: "#d9ecf5", retro: 1 },
+  car_sport: { len: 44, wid: 18, wr: 3.2, bh: 5, ch: 4.5, cl: 18, cx: -3, col: "#d6232a", gl: "#bfe6fb", wing: 1 },
+  car_ev: { len: 46, wid: 18, wr: 3.4, bh: 5.5, ch: 5, cl: 24, cx: -2, col: "#e8f2ff", gl: "#2a3a58", glow: 1 },
+  car_monster: { len: 44, wid: 22, wr: 9, bh: 8, ch: 6, cl: 14, cx: 4, col: "#e0902a", gl: "#bfe6fb", lift: 6 },
+  car_limo: { len: 58, wid: 18, wr: 3.6, bh: 7, ch: 5.5, cl: 36, cx: -4, col: "#f4f4f6", gl: "#9fc6e0", stripe: 1 },
+  car_super: { len: 46, wid: 19, wr: 3.2, bh: 4.6, ch: 4, cl: 16, cx: 3, col: "#e9b730", gl: "#1b2430", wing: 1 }
+};
+for (const [id, s] of Object.entries(CAR_SPEC)) {
+  const y0 = s.wr * 0.7 + (s.lift || 0), L2 = s.len / 2, W2 = s.wid / 2;
+  def(id, s.len, Math.round(y0 + s.bh + s.ch + 3), (b, gl) => {
+    b.box(s.col, s.len, s.bh, s.wid, 0, y0, 0);
+    if (!s.open) {
+      gl.box(s.gl, s.cl, s.ch, s.wid * 0.9, s.cx, y0 + s.bh, 0); b.box(s.col, s.cl + 1, 1.4, s.wid * 0.94, s.cx, y0 + s.bh + s.ch, 0);
+      if (!s.jeep) for (const sx of [-1, 1]) for (const sz of [-1, 1]) b.box(s.col, 1.2, s.ch, 1.2, s.cx + sx * s.cl / 2, y0 + s.bh, sz * s.wid * 0.44);
+    } else { b.box("#3a2616", 4, 5, s.wid * 0.7, -4, y0 + s.bh, 0); b.box("#3a2616", 4, 5, s.wid * 0.7, 6, y0 + s.bh, 0); gl.box(s.gl, 1, 5, s.wid * 0.8, 10, y0 + s.bh, 0, 0, 0, -0.4); }
+    if (s.jeep) { for (const z of [-7, 7]) b.box("#222", 1.2, 9, 1.2, 0, y0 + s.bh, z); b.box("#222", 1.2, 1.2, 16, 0, y0 + s.bh + 9, 0); }
+    if (s.bed) { for (const z of [-W2 + 0.6, W2 - 0.6]) b.box(s.col, 18, 3, 1.2, -14, y0 + s.bh, z); b.box(s.col, 1.2, 3, s.wid, -L2 + 0.6, y0 + s.bh, 0); }
+    if (s.wing) { b.box(s.col, 3.5, 1, s.wid * 0.9, -L2 + 1, y0 + s.bh + 4.5, 0); for (const z of [-5, 5]) b.box("#222", 1, 4.5, 1, -L2 + 1, y0 + s.bh, z); }
+    if (s.retro) for (const sx of [-1, 1]) for (const sz of [-1, 1]) b.ell("#1f4d38", 6, 3.4, 3, sx * L2 * 0.6, y0 + 1.5, sz * (W2 - 0.5));
+    if (s.glow) for (const z of [-W2 - 0.2, W2 + 0.2]) b.box("#7fd3ff", s.len * 0.8, 0.9, 0.5, 0, y0 + 2.2, z);
+    if (s.stripe) b.box("#f6d365", s.len + 0.2, 0.8, s.wid + 0.2, 0, y0 + s.bh * 0.55, 0);
+    for (const z of [-W2 * 0.55, W2 * 0.55]) { b.box("#ffe58a", 1.2, 2.2, 3.4, L2, y0 + s.bh * 0.4, z); b.box("#d33", 1.2, 2.2, 3.4, -L2, y0 + s.bh * 0.4, z); }
+    for (const x of [L2 * 0.62, -L2 * 0.62]) { wheel(b, x, s.wr, W2 - 1, s.wr, 1); wheel(b, x, s.wr, -(W2 - 1), s.wr, -1); }
+  });
 }
-const ring = (g, x, y, d) => { R(g, "#222", x + 1, y, d - 2, 1); R(g, "#222", x + 1, y + d - 1, d - 2, 1); R(g, "#222", x, y + 1, 1, d - 2); R(g, "#222", x + d - 1, y + 1, 1, d - 2); };
-const fountain = n => {
-  const w = 20 + n * 12, h = 14 + n * 9;
+def("car_bike", 26, 14, b => {
+  for (const x of [-8, 8]) b.tor("#222", 4.4, 0.7, x, 5, 0); b.box("#e44", 14, 0.9, 0.9, 0, 7, 0, 0, 0, 0.1); b.box("#e44", 0.9, 8, 0.9, -2, 4, 0, 0, 0, 0.1); b.box("#e44", 0.9, 7, 0.9, 8, 4, 0, 0, 0, -0.25);
+  b.box("#222", 1, 1, 7, 9.5, 10.5, 0); b.box("#222", 5, 1, 2.4, -3, 10.2, 0);
+});
+def("car_scooter", 22, 18, b => {
+  for (const x of [-7, 7]) { b.geo(UC, WHL, x, 3.5, 0, 3.5, 3, 3.5, Math.PI / 2, 0, 0); b.geo(UC, "#aab3bf", x, 3.5, 1.6, 1.8, 0.6, 1.8, Math.PI / 2, 0, 0); }
+  b.box("#e8456b", 14, 3, 6, 0, 5, 0); b.box("#e8456b", 4, 8, 5, 7.5, 5, 0, 0, 0, -0.25); b.box("#222", 1, 1, 8, 9, 13.2, 0); b.box("#222", 8, 2, 5, -3, 8, 0); b.ball("#ffe58a", 1.3, 10.5, 11, 0); b.box("#d33", 1.2, 2, 3, -7.5, 6, 0);
+});
+def("car_heli", 50, 30, (b, gl, g) => {
+  b.ell("#c33", 12, 7, 6, 0, 13, 0); b.box("#f6d365", 24, 0.8, 11.6, 0, 12.5, 0); gl.ell("#9fc6e0", 6.5, 5, 5, 8, 14.5, 0); b.box("#c33", 22, 2.6, 2.6, -18, 12, 0); b.box("#e44", 2, 9, 1, -28, 12, 0); b.cyl("#555", 0.8, 5, 0, 19, 0);
+  for (const z of [-5, 5]) { b.box("#333", 24, 1, 1, 0, 1, z); for (const x of [-6, 7]) b.box("#333", 1, 7, 1, x, 1, z); }
+  const rt = mesh3(k => { k.box("#2a2f3c", 42, 0.6, 2.4, 0, 0, 0); k.box("#2a2f3c", 2.4, 0.6, 42, 0, 0, 0); }); rt.position.set(0, 24, 0); g.add(rt); g.userData.upd = t => { rt.rotation.y = t / 45; };
+});
+
+/* ───────── Q 版 3D 貓咪 ───────── */
+function buildCat(L) {
+  const Bk = BREEDS[L.skin.breed] || BREEDS.tabby, bald = Bk.pat === "bald";
+  const fur = vivid(L.fur?.color || L.skin.color || "#f3dcb4"), body = bald ? "#ffbdb2" : fur, pt = Bk.pat === "points" ? "#7b5742" : Bk.pat === "soft" ? "#a8958a" : null, paw = pt || body;
+  const o = L.outfit, c1 = vivid(o.color), c2 = vivid(o.color2), hc = L.hair ? vivid(L.hair.color) : null, st = L.hair?.style, acc = L.acc?.kind;
+  const root = new THREE.Group(), rig = new THREE.Group(); root.add(rig); root.scale.setScalar(0.92);
+  const part = (parent, x, y, z, fn) => { const gr = new THREE.Group(); gr.position.set(x, y, z); gr.add(mesh3(fn)); parent.add(gr); return gr; };
+  const hx = (Bk.rx || 11) * 0.88, hy = (Bk.ry || 9.3) * 0.88, hz = 8.4;
+  // 身體＋衣服
+  part(rig, 0, 0, 0, b => {
+    b.ell(c1, 6.6, 6.2, 5.6, 0, 11, 0); b.ell(body, 3.4, 2.4, 3, 0, 16, 2);
+    if (o.kind === "hoodie") { b.tor(c2, 4.4, 1.5, 0, 15.8, 0.5, Math.PI / 2); b.ell(c2, 4.5, 1.8, 1, 0, 6.5, 5.1); }
+    if (o.kind === "shirt") { b.box("#fff", 2.4, 2.4, 0.8, -2, 15, 4.6, 0, 0, 0.7); b.box("#fff", 2.4, 2.4, 0.8, 2, 15, 4.6, 0, 0, -0.7); for (const y of [8, 11, 14]) b.ball("#fff", 0.5, 0, y, 5.7); }
+    if (o.kind === "suit") { b.box("#fff", 4.4, 8, 0.8, 0, 8, 5.3); b.box(c2, 1.6, 6, 0.8, 0, 8, 5.7); b.box(shade(c1, 0.8), 1.8, 6, 1, -3.2, 9, 5.2, 0, 0, 0.2); b.box(shade(c1, 0.8), 1.8, 6, 1, 3.2, 9, 5.2, 0, 0, -0.2); }
+    if (o.kind === "dress") { b.cone(c1, 8.4, 8, 0, 3.8, 0); b.tor(c2, 7.4, 0.7, 0, 5.2, 0, Math.PI / 2); b.tor(c2, 4, 0.7, 0, 15.5, 0, Math.PI / 2); }
+    if (o.kind === "hanbok") { b.cone(c1, 8.6, 8.4, 0, 3.6, 0); b.box(c2, 1.6, 7, 0, 7, 5.6, 0, 0, 0); b.box("#fff", 8, 1, 0.8, 0, 14.6, 5); }
+    if (o.kind === "lab") { b.cone(c1, 7.6, 7, 0, 4, 0); b.box(c2, 2, 5, 0.8, -2.8, 12, 5.2, 0, 0, 0.5); b.box(c2, 2, 5, 0.8, 2.8, 12, 5.2, 0, 0, -0.5); }
+    if (o.kind === "robe") { b.box(c2, 3, 11, 1, -4.2, 5, 5, 0, 0, 0); b.box(c2, 3, 11, 1, 4.2, 5, 5); b.cone(c1, 8, 6, 0, 4, 0); b.box("#fff", 4, 2, 0.9, 0, 15, 4.8); }
+    if (acc === "badge") b.ball("#ffd24a", 1.3, -3.4, 12.6, 5.4);
+    if (Bk.ruff) b.ell(shade(body, 1.12), 9, 3.4, 5, 0, 16, 1.5);
+  });
+  const mkLeg = x => part(rig, x, 6.5, 0, b => { b.cyl(o.kind === "dress" ? body : paw, 2.3, 5.5, 0, -5.5, 0); b.ell(paw, 2.8, 2.2, 3.2, 0, -5, 0.7); });
+  const legL = mkLeg(-3.2), legR = mkLeg(3.2);
+  const mkArm = x => part(rig, x, 15, 0, b => { b.ell(c1, 2.2, 4, 2.2, x < 0 ? -0.5 : 0.5, -3, 0); b.ell(paw, 2, 2, 2, x < 0 ? -0.6 : 0.6, -6.6, 0.3); });
+  const armL = mkArm(-6.6), armR = mkArm(6.6);
+  const tail = part(rig, 0, 7, -5, b => { [[0, 1.5, -2, 2.2], [0, 4, -3.6, 2.1], [0, 7, -3.4, 2], [0, 9.6, -1.8, 1.8]].forEach(([x, y, z, r], i) => b.ball(i === 3 && (pt || Bk.pat === "stripe") ? (pt || shade(body, 0.62)) : body, r, x, y, z)); });
+  // 頭
+  const head = new THREE.Group(); head.position.set(0, 19.5, 0.5); rig.add(head);
+  head.add(mesh3(b => {
+    b.ell(body, hx, hy, hz, 0, 0, 0);
+    if (Bk.fluffy) for (const s of [-1, 1]) b.ell(body, 3.8, 3.3, 3.6, s * 9, -2, 1.5);
+    for (const s of [-1, 1]) {
+      const ec = pt || body, eh = Bk.bigEar ? 13 : 9.5;
+      if (Bk.fold) { b.cone(ec, 4.8, 6, s * 6.6, hy - 1.5, 2.2, 1.0, 0, -s * 0.5); }
+      else { b.cone(ec, 4.4, eh, s * 6.4, hy - 2, -0.5, 0, 0, -s * 0.28); b.cone("#ff9eb5", 2.6, eh * 0.62, s * 6.2, hy - 1.6, 0.4, 0, 0, -s * 0.28); if (Bk.tuft) b.cone("#2b2233", 1, 3, s * 8.4, hy + eh - 3, -0.5, 0, 0, -s * 0.3); }
+    }
+    if (Bk.pat === "stripe") { const sc = Bk.strong ? shade(body, 0.55) : shade(body, 0.68); for (const x of [-2.6, 0, 2.6]) b.box(sc, 0.9, 0.5, 4.2, x, hy * 0.9, 3.6, -0.55, 0, 0); for (const s of [-1, 1]) for (const dy of [-1.5, 0.6]) b.box(sc, 3, 0.6, 0.6, s * (hx - 0.6), dy, 3.4, 0, -s * 0.5, 0); }
+    if (Bk.pat === "spots") [[-5.5, 4.5, 5.6], [5, 5.2, 5.4], [-8, 0.5, 3.8], [8, 1.2, 3.6], [-2.6, 7, 4.2], [3, 6.6, 4.4]].forEach(([x, y, z]) => b.ell(shade(body, 0.52), 1.5, 1.2, 0.8, x, y, z));
+    if (Bk.pat === "calico") { b.ell("#ff9f43", 4.8, 3.6, 2, -5.2, 4.6, 6, 0, 0.4, 0); b.ell("#4a4658", 4.4, 3.4, 2, 5.6, 4.4, 5.8, 0, -0.4, 0); b.ell("#ff9f43", 2.6, 2, 1.6, 7.4, -2, 5.6); }
+    if (pt) { b.ell(pt, 5.2, 4, 2, 0, -2.8, 7.2); b.ell(pt, 8, 2.4, 1.8, 0, hy - 1.2, 6.4); }
+    if (!pt && !bald) b.ell("#ffffff", 4.6, 3.2, 1.2, 0, -3.8, 7.4);
+    if (bald) for (const x of [-3, 0, 3]) b.box("#e9948a", 0.5, 0.4, 3, x, hy - 0.4, 4, -0.5, 0, 0);
+    b.tri("#ff6f8d", [-1.6, -2.4, hz + 0.4], [1.6, -2.4, hz + 0.4], [0, -4.4, hz + 0.9]);                                    // 鼻子
+    b.box("#6b4040", 0.5, 2, 0.5, 0, -5.2, hz); b.box("#6b4040", 3, 0.5, 0.5, -1.4, -6.8, hz - 0.1, 0, 0, 0.4); b.box("#6b4040", 3, 0.5, 0.5, 1.4, -6.8, hz - 0.1, 0, 0, -0.4);
+    if (!bald) for (const s of [-1, 1]) for (const k of [-1, 0, 1]) b.box("#8a6a6a", 7, 0.3, 0.3, s * 11, -4.2 + k * 1.2, hz - 1.6, 0, -s * 0.25, s * k * 0.12);
+    for (const s of [-1, 1]) b.ell("#ff8fb0", 1.9, 1.1, 0.6, s * 6.8, -3.6, 6.4, 0, -s * 0.5, 0);
+    if (hc) {
+      if (st === "short") { b.ell(hc, hx * 0.62, 2.4, 5.2, 0, hy * 0.86, 1); b.ell(hc, 2.6, 2, 2.4, -3.8, hy * 0.8, 3.4); }
+      else if (st === "bob" || st === "long") { b.ell(hc, hx * 1.04, hy * 0.95, 4.6, 0, 0.5, -2.4); b.ell(hc, hx * 0.9, 2.8, 6.2, 0, hy * 0.85, 1.2); if (st === "long") b.ell(hc, hx * 0.95, 9, 3.6, 0, -9, -4.4); }
+      else if (st === "spiky") [[-4, 0.4], [-1.5, 0], [1.5, 0], [4, 0.4]].forEach(([x, rz], i) => b.cone(hc, 2, 7, x, hy * 0.82, 1.4, 0.15, 0, -x * 0.1));
+      else if (st === "curly") [[-4, 0], [4, 0], [0, 1.2], [-2, 2.4], [2.4, 2.2]].forEach(([x, y]) => b.ball(hc, 3.3, x, hy * 0.82 + y, 1.4));
+      else if (st === "bun") { b.ell(hc, hx * 0.6, 2.4, 5, 0, hy * 0.86, 1); b.ball(hc, 3.6, 0, hy + 3.4, -0.5); }
+      else if (st === "mohawk") for (let i = 0; i < 4; i++) b.cone(hc, 1.4, 6 - i * 0.6, 0, hy * 0.78 + (i === 3 ? -1 : 0), 4 - i * 2.2, 0.25 * (i - 1.5), 0, 0);
+    }
+    if (acc === "glasses") { for (const s of [-1, 1]) b.tor("#3a3a55", 3.5, 0.4, s * 4.3, 1.2, hz + 0.1); b.box("#3a3a55", 2, 0.4, 0.4, 0, 1.6, hz + 0.1); }
+    if (acc === "phones") { b.tor("#3a3a55", hx + 0.8, 0.9, 0, 0.5, 0.5, 0, 0, 0, Math.PI); for (const s of [-1, 1]) b.ell("#ff5a7a", 2, 3, 3, s * (hx + 0.6), 0, 0.5); }
+    if (acc === "cap") { b.dome("#ff4d6d", hx * 1.04, 0, hy * 0.35, 0.2, 0.95); b.box("#d63354", hx * 0.9, 0.9, 6, 0, hy * 0.4, 6.4, 0.1, 0, 0); b.ball("#ffd24a", 1.2, 0, hy * 0.35 + hx * 0.95 * 0.95, 0.2); }
+    if (acc === "bow") { b.cone("#ff6fb1", 3, 5, 5.4, hy * 0.8, 1, 0, 0, -1.2); b.cone("#ff6fb1", 3, 5, 8.8, hy * 0.8 + 2.4, 1, 0, 0, 1.2); b.ball("#ff3d94", 1.5, 7, hy * 0.8 + 1.2, 1); }
+    if (acc === "halo") b.tor("#7fe6ff", 6.4, 0.7, 0, hy + 7, 0, Math.PI / 2);
+    if (acc === "crown") { b.cyl("#ffd24a", 6, 2, 0, hy * 0.78, 0.4); for (let i = 0; i < 5; i++) { const a = i * Math.PI * 2 / 5; b.cone("#ffd24a", 1.5, 4.4, Math.cos(a) * 5.2, hy * 0.78 + 2, Math.sin(a) * 5.2 + 0.4); } b.ball("#ff4d6d", 1, 0, hy * 0.78 + 1.4, 6.2); }
+  }));
+  const eyes = [-1, 1].map(s => part(head, s * 4.3, 1.4, hz - 0.8, b => { b.ell("#2b2233", 2.2, 2.8, 1.2, 0, 0, 0); b.ell(Bk.eye, 1.9, 2.5, 1.1, 0, -0.2, 0.3); b.ell("#1b1424", 1, 2, 0.9, 0, -0.2, 0.6); b.ball("#fff", 0.75, -0.7, 0.9, 1.1); b.ball("#fff", 0.4, 0.8, -1, 1.1); }));
   return {
-    w, h, draw: (g, t) => {
-      R(g, "#8f98a6", 0, h - 8, w, 8); R(g, "#5fb8e8", 2, h - 8, w - 4, 4); R(g, "#b7c0cc", 0, h - 9, w, 2);
-      let y = h - 8;
-      for (let i = 1; i <= n; i++) { const bw = Math.round(w * (1 - i * 0.3)), bx = Math.round((w - bw) / 2); R(g, "#c8d0dc", w / 2 - 2, y - 7, 4, 7); R(g, "#8f98a6", bx, y - 10, bw, 3); R(g, "#5fb8e8", bx + 1, y - 10, bw - 2, 1); y -= 10; }
-      if (n >= 3) R(g, "#f6d365", w / 2 - 2, y - 4, 4, 4);
-      for (let k = 0; k < 6; k++) { const p = ((t / 110) + k * 3) % 14, dx = (k % 2 ? 1 : -1) * (p * 0.5 + 1); R(g, "#cdeefc", w / 2 + dx, y - p + 2, 1, 2); }
+    root, key: [L.skin.id, L.fur?.id, L.hair?.id, L.outfit.id, L.acc?.id].join("|"),
+    update(t, walk, sit) {
+      const s = Math.sin(t / 110), leg = sit ? -Math.PI / 2.1 : walk ? s * 0.9 : 0;
+      legL.rotation.x = leg; legR.rotation.x = sit ? leg : -leg; armL.rotation.x = walk ? -s * 0.8 : sit ? Math.sin(t / 90) * 0.12 : 0; armR.rotation.x = walk ? s * 0.8 : sit ? -Math.sin(t / 90) * 0.12 : 0;
+      tail.rotation.y = Math.sin(t / 240) * (walk ? 0.5 : 0.3); tail.rotation.x = sit ? -0.5 : 0;
+      rig.position.y = sit ? 4.6 : walk ? Math.abs(s) * 1.1 : Math.sin(t / 500) * 0.3; head.rotation.z = walk ? s * 0.05 : 0;
+      const bl = t % 3300 < 130 ? 0.12 : 1; eyes.forEach(e => { e.scale.y = bl; });
     }
   };
-};
-const ART = {
-  pc: { w: 40, h: 40, draw: (g, t, T) => { R(g, T.desk, 0, 24, 40, 5); R(g, T.deskD, 2, 29, 36, 11); R(g, "#555d6e", 18, 19, 4, 5); R(g, "#2a2f3c", 11, 3, 18, 16); R(g, "#111826", 13, 5, 14, 12); const cl = ["#7fe3a8", "#7fb8ff", "#ffd86b"]; for (let i = 0; i < 4; i++) R(g, cl[(i + Math.floor(t / 800)) % 3], 14, 7 + i * 3, 3 + ((i * 7 + Math.floor(t / 400)) % 8), 1); R(g, "#e8ecf2", 6, 22, 8, 2); } },
-  notebook: { w: 22, h: 24, draw: (g, t, T) => { R(g, T.desk, 0, 12, 22, 3); R(g, T.deskD, 2, 15, 3, 9); R(g, T.deskD, 17, 15, 3, 9); R(g, "#c9a45e", 4, 6, 14, 6); R(g, "#fff", 5, 7, 6, 4); R(g, "#fff", 11, 7, 6, 4); R(g, "#8a6a2a", 10, 6, 1, 6); } },
-  shelf: { w: 24, h: 42, draw: g => { R(g, "#5a3a22", 0, 0, 24, 42); for (let r = 0; r < 4; r++) { R(g, "#3a2616", 1, 10 + r * 10, 22, 1); for (let i = 0; i < 5; i++) R(g, BOOKS[(r * 2 + i) % 5], 2 + i * 4, 2 + r * 10 + (i % 2), 3, 8 - (i % 2)); } } },
-  kitchen: { w: 36, h: 34, draw: (g, t) => { R(g, "#e8edf2", 0, 0, 12, 34); R(g, "#c5ccd6", 1, 12, 10, 1); R(g, "#8a96a6", 9, 5, 1, 5); R(g, "#8a96a6", 9, 18, 1, 6); R(g, "#c9a56a", 12, 16, 24, 18); R(g, "#9c7a48", 12, 16, 24, 2); R(g, "#444b58", 15, 13, 10, 3); R(g, "#e44", 17, 12, 2, 1); if (Math.floor(t / 400) % 2) R(g, "#ffb347", 20, 10, 2, 2); R(g, "#6b4a2a", 14, 22, 20, 1); R(g, "#6b4a2a", 24, 22, 1, 12); } },
-  sofa: { w: 36, h: 20, draw: g => { R(g, "#8b4f6b", 2, 0, 32, 12); R(g, "#a15f80", 0, 8, 36, 10); R(g, "#6b3a52", 0, 6, 5, 12); R(g, "#6b3a52", 31, 6, 5, 12); R(g, "#3a2616", 3, 18, 3, 2); R(g, "#3a2616", 30, 18, 3, 2); } },
-  tv: { w: 28, h: 26, draw: (g, t) => { R(g, "#2a2f3c", 0, 0, 28, 18); R(g, "#0f1624", 2, 2, 24, 14); const c = ["#7fb8ff", "#e8c15a", "#7fe3a8"][Math.floor(t / 900) % 3]; R(g, c, 4 + (Math.floor(t / 300) % 10), 5, 8, 6); R(g, "#555d6e", 12, 18, 4, 4); R(g, "#3a4560", 6, 22, 16, 4); } },
-  piano: { w: 36, h: 28, draw: g => { R(g, "#16181f", 0, 0, 36, 16); R(g, "#0b0c10", 2, 2, 32, 4); R(g, "#f4f4f4", 2, 16, 32, 6); for (let i = 0; i < 8; i++) R(g, "#16181f", 4 + i * 4, 16, 2, 4); R(g, "#16181f", 2, 22, 3, 6); R(g, "#16181f", 31, 22, 3, 6); } },
-  aquarium: { w: 30, h: 24, draw: (g, t) => { R(g, "#3a2616", 0, 0, 30, 4); R(g, "#8a96a6", 0, 4, 30, 20); R(g, "#4fb3e0", 1, 5, 28, 17); R(g, "#e8d9a8", 1, 20, 28, 2); const x = (t / 220) % 24; R(g, "#ff9f43", 2 + x, 10, 3, 2); R(g, "#ff9f43", 5 + x, 11, 1, 1); R(g, "#fff", 2 + ((t / 400) % 20), 8, 1, 1); R(g, "#3a9e4d", 5, 15, 2, 5); } },
-  mailbox: { w: 10, h: 20, draw: g => { R(g, "#6b4a2a", 4, 8, 2, 12); R(g, "#c0392b", 0, 2, 10, 7); R(g, "#fff", 8, 3, 1, 5); R(g, "#7a241b", 0, 2, 10, 1); } },
-  lamp: { w: 8, h: 34, draw: g => { R(g, "#2b3345", 3, 6, 2, 28); R(g, "#2b3345", 1, 32, 6, 2); R(g, "#ffe58a", 1, 0, 6, 6); R(g, "#fff6c8", 2, 1, 4, 3); R(g, "#2b3345", 0, 5, 8, 1); } },
-  tree: { w: 28, h: 42, draw: g => { R(g, "#6b4426", 12, 24, 4, 18); disc(g, "#2f8a42", 14, 18, 12); disc(g, "#3a9e4d", 12, 15, 9); } },
-  palm: { w: 24, h: 44, draw: (g, t) => { const sw = Math.round(Math.sin(t / 700)); R(g, "#a77c4a", 11, 14, 3, 30); R(g, "#2f9e4f", 2 + sw, 12, 10, 2); R(g, "#2f9e4f", 12, 12 - sw, 10, 2); R(g, "#2f9e4f", 4, 8, 8, 2); R(g, "#2f9e4f", 13, 8, 8, 2); R(g, "#2f9e4f", 9, 4, 6, 2); R(g, "#6b4426", 11, 15, 3, 3); } },
-  statue: { w: 16, h: 34, draw: g => { R(g, "#c8d0dc", 1, 26, 14, 8); R(g, "#f6d365", 5, 8, 6, 18); R(g, "#f6d365", 5, 2, 6, 6); R(g, "#e8a317", 4, 0, 8, 2); R(g, "#fff3b0", 6, 10, 1, 8); } },
-  deckchair: { w: 22, h: 12, draw: g => { R(g, "#f4f4f4", 0, 3, 22, 4); R(g, "#3a9ad9", 1, 4, 20, 2); R(g, "#f4f4f4", 14, 0, 6, 4); R(g, "#8a96a6", 2, 7, 2, 5); R(g, "#8a96a6", 18, 7, 2, 5); } },
-  well: { w: 18, h: 22, draw: g => { R(g, "#8f98a6", 1, 10, 16, 12); R(g, "#5fb8e8", 3, 10, 12, 2); R(g, "#6b4426", 1, 2, 2, 10); R(g, "#6b4426", 15, 2, 2, 10); R(g, "#a77c4a", 0, 0, 18, 3); R(g, "#6b4426", 8, 3, 1, 6); } },
-  scarecrow: { w: 20, h: 34, draw: g => { R(g, "#8a6a3a", 9, 10, 2, 24); R(g, "#8a6a3a", 1, 14, 18, 2); R(g, "#d9b44a", 6, 0, 8, 3); R(g, "#d9b44a", 8, 2, 4, 2); R(g, "#f1c9a5", 8, 4, 4, 3); R(g, "#3b5fae", 6, 10, 8, 8); } },
-  greenhouse: { w: 50, h: 40, draw: g => { R(g, "#cfe9ef", 0, 14, 50, 26); R(g, "#9fb8c0", 0, 14, 50, 1); R(g, "#b9d6dd", 4, 6, 42, 8); R(g, "#8fb0b8", 10, 0, 30, 6); for (const x of [12, 25, 38]) R(g, "#9fb8c0", x, 14, 1, 26); R(g, "#3a9e4d", 4, 30, 6, 8); R(g, "#e8523a", 6, 28, 2, 2); R(g, "#3a9e4d", 30, 32, 6, 6); R(g, "#f6c22e", 32, 30, 2, 2); R(g, "#8a97a8", 21, 22, 8, 18); R(g, "#6b7686", 22, 23, 6, 17); } },
-  windmill: { w: 26, h: 50, draw: (g, t) => { R(g, "#c9b99a", 7, 46, 12, 4); R(g, "#e8e0d0", 9, 22, 8, 26); R(g, "#b5331f", 8, 18, 10, 4); const a = t / 500; for (let k = 0; k < 4; k++) for (let s = 2; s <= 11; s++) R(g, "#fff", 12 + Math.cos(a + k * Math.PI / 2) * s, 20 + Math.sin(a + k * Math.PI / 2) * s, 2, 2); R(g, "#555", 12, 19, 3, 3); } },
-  pillar: { w: 10, h: 46, draw: g => { R(g, "#a3162f", 1, 4, 8, 38); R(g, "#7a0f1f", 1, 4, 2, 38); R(g, "#f6d365", 0, 0, 10, 4); R(g, "#f6d365", 0, 42, 10, 4); R(g, "#f6d365", 1, 20, 8, 1); } },
-  screen: { w: 80, h: 36, draw: (g, t) => { R(g, "#2b3345", 0, 0, 80, 36); R(g, "#f4f6fa", 2, 2, 76, 32); for (let i = 0; i < 6; i++) { const hh = 6 + ((i * 11 + Math.floor(t / 600)) % 18); R(g, ["#3a6fd0", "#e8c15a", "#3a9e4d"][i % 3], 8 + i * 11, 32 - hh, 7, hh); } R(g, "#9aa3b0", 8, 7, 24, 1); R(g, "#9aa3b0", 8, 10, 16, 1); } },
-  table: { w: 100, h: 22, draw: g => { R(g, "#8a5a3a", 0, 4, 100, 10); R(g, "#a9744c", 0, 4, 100, 2); R(g, "#6b4426", 2, 14, 96, 3); R(g, "#6b4426", 4, 17, 4, 5); R(g, "#6b4426", 92, 17, 4, 5); R(g, "#fff", 18, 6, 8, 5); R(g, "#fff", 46, 7, 6, 4); R(g, "#fff", 72, 6, 8, 5); R(g, "#3a6fd0", 30, 6, 4, 3); } },
-  chair: { w: 14, h: 18, draw: g => { R(g, "#7a1f2f", 2, 0, 10, 8); R(g, "#a3162f", 1, 8, 12, 5); R(g, "#f6d365", 2, 0, 10, 1); R(g, "#3a2616", 2, 13, 2, 5); R(g, "#3a2616", 10, 13, 2, 5); } },
-  lantern: { w: 10, h: 26, draw: (g, t) => { R(g, "#a3162f", 2, 0, 6, 3); R(g, Math.floor(t / 300) % 2 ? "#ffc15e" : "#ffb347", 1, 3, 8, 12); R(g, "#fff1c8", 3, 5, 4, 6); R(g, "#a3162f", 2, 15, 6, 2); R(g, "#3a2616", 4, 17, 2, 9); } },
-  /* —— 車子 —— */
-  bike: { w: 26, h: 14, draw: g => { ring(g, 1, 5, 9); ring(g, 16, 5, 9); R(g, "#e44", 5, 6, 10, 1); R(g, "#e44", 10, 3, 1, 4); R(g, "#222", 9, 2, 4, 1); R(g, "#222", 17, 4, 1, 3); R(g, "#222", 15, 3, 4, 1); } },
-  car_scooter: { w: 22, h: 18, draw: g => { R(g, "#00000040", 2, 16, 18, 2); R(g, "#15181f", 2, 11, 6, 6); R(g, "#9aa3b0", 4, 13, 2, 2); R(g, "#15181f", 15, 11, 6, 6); R(g, "#9aa3b0", 17, 13, 2, 2); R(g, "#e8456b", 6, 9, 10, 3); R(g, "#e8456b", 14, 6, 5, 4); R(g, "#222", 5, 6, 8, 3); R(g, "#555", 16, 2, 2, 6); R(g, "#555", 14, 2, 5, 1); R(g, "#ffe58a", 19, 4, 2, 2); R(g, "#d33", 2, 8, 2, 2); } },
-  car_hatch: { w: 34, h: 18, draw: g => car(g, 34, 18, 7, 6, 18, 8, "#3a7bd5", "#bfe6fb") },
-  car_sedan: { w: 42, h: 18, draw: g => car(g, 42, 18, 7, 6, 22, 10, "#aeb6c4", "#bfe6fb") },
-  car_pickup: { w: 46, h: 20, draw: g => { R(g, "#00000040", 1, 18, 44, 2); R(g, "#c0562b", 0, 9, 46, 8); R(g, "#c0562b", 20, 2, 14, 7); R(g, "#bfe6fb", 22, 3, 10, 5); R(g, "#c0562b", 26, 3, 1, 5); R(g, "#7a3416", 1, 7, 17, 2); R(g, "#5a2a14", 2, 8, 15, 1); R(g, "#ffe58a", 44, 10, 2, 3); R(g, "#d33", 0, 10, 2, 3); R(g, "#1b1f27", 0, 16, 46, 1); for (const x of [5, 34]) { R(g, "#15181f", x, 13, 7, 7); R(g, "#9aa3b0", x + 2, 15, 3, 3); } } },
-  car_van: { w: 48, h: 24, draw: g => { R(g, "#00000040", 1, 22, 46, 2); R(g, "#2d8f6f", 0, 6, 48, 15); R(g, "#2d8f6f", 2, 4, 38, 2); R(g, "#bfe6fb", 39, 7, 8, 6); R(g, "#bfe6fb", 4, 8, 10, 4); R(g, "#bfe6fb", 17, 8, 10, 4); R(g, "#bfe6fb", 30, 8, 6, 4); R(g, "#fff", 0, 15, 48, 2); R(g, "#ffe58a", 46, 15, 2, 3); R(g, "#d33", 0, 15, 2, 3); for (const x of [6, 35]) { R(g, "#15181f", x, 17, 7, 7); R(g, "#9aa3b0", x + 2, 19, 3, 3); } } },
-  car_jeep: { w: 40, h: 22, draw: g => { R(g, "#00000040", 1, 20, 38, 2); R(g, "#4f7a3a", 0, 10, 40, 7); R(g, "#4f7a3a", 8, 4, 20, 6); R(g, "#bfe6fb", 10, 5, 16, 4); R(g, "#222", 8, 3, 20, 1); R(g, "#222", 8, 3, 1, 7); R(g, "#222", 27, 3, 1, 7); R(g, "#15181f", 0, 8, 4, 8); R(g, "#ffe58a", 38, 11, 2, 3); R(g, "#d33", 4, 10, 1, 2); for (const x of [4, 29]) { R(g, "#15181f", x, 14, 8, 8); R(g, "#9aa3b0", x + 3, 17, 2, 2); } } },
-  car_suv: { w: 44, h: 22, draw: g => car(g, 44, 22, 10, 7, 30, 6, "#222b3a", "#9fc6e0") },
-  car_conv: { w: 42, h: 16, draw: g => { R(g, "#00000040", 1, 14, 40, 2); R(g, "#1fb3a6", 0, 7, 42, 5); R(g, "#1fb3a6", 3, 5, 8, 3); R(g, "#146f68", 12, 5, 14, 2); R(g, "#3a2616", 13, 3, 5, 4); R(g, "#3a2616", 20, 3, 5, 4); R(g, "#f1c9a5", 15, 0, 3, 3); R(g, "#bfe6fb", 27, 3, 2, 4); R(g, "#ffe58a", 40, 8, 2, 2); R(g, "#d33", 0, 8, 2, 2); for (const x of [5, 30]) { R(g, "#15181f", x, 10, 7, 6); R(g, "#f0d9a5", x + 2, 12, 3, 2); } } },
-  car_retro: { w: 42, h: 22, draw: g => { R(g, "#00000040", 1, 20, 40, 2); R(g, "#111", 8, 15, 26, 2); R(g, "#2b6a4f", 2, 9, 38, 7); R(g, "#2b6a4f", 12, 3, 16, 7); R(g, "#1f4d38", 12, 2, 16, 1); R(g, "#d9ecf5", 14, 4, 12, 5); R(g, "#2b6a4f", 28, 7, 12, 3); R(g, "#1f4d38", 0, 11, 9, 7); R(g, "#1f4d38", 31, 11, 9, 7); R(g, "#e6e6e6", 40, 10, 2, 5); R(g, "#fff3b0", 38, 7, 3, 3); R(g, "#d33", 1, 10, 1, 2); for (const x of [3, 31]) { R(g, "#15181f", x, 14, 8, 8); R(g, "#f4f4f4", x + 2, 16, 4, 4); } } },
-  car_sport: { w: 44, h: 16, draw: g => { car(g, 44, 16, 6, 5, 18, 14, "#d6232a", "#bfe6fb"); R(g, "#7a1015", 0, 5, 6, 2); } },
-  car_ev: { w: 46, h: 15, draw: (g, t) => { R(g, "#00000040", 1, 13, 44, 2); R(g, "#e8f2ff", 0, 6, 46, 6); R(g, "#e8f2ff", 10, 2, 24, 5); R(g, "#2a3a58", 12, 3, 20, 3); R(g, "#c8d6ea", 0, 10, 46, 2); R(g, Math.floor(t / 400) % 2 ? "#7fd3ff" : "#4aa8d8", 0, 8, 46, 1); R(g, "#7fd3ff", 44, 7, 2, 2); R(g, "#ff6a6a", 0, 7, 2, 2); for (const x of [6, 34]) { R(g, "#15181f", x, 9, 7, 6); R(g, "#7fd3ff", x + 2, 11, 3, 2); } } },
-  car_monster: { w: 44, h: 30, draw: g => { R(g, "#00000040", 2, 28, 40, 2); R(g, "#555", 9, 19, 26, 3); R(g, "#e0902a", 4, 9, 36, 9); R(g, "#e0902a", 16, 3, 14, 6); R(g, "#bfe6fb", 18, 4, 10, 4); R(g, "#7a4a10", 4, 15, 36, 2); R(g, "#ffe58a", 39, 10, 2, 3); R(g, "#d33", 4, 10, 1, 3); for (const x of [1, 28]) { R(g, "#15181f", x, 14, 15, 15); R(g, "#3a3f4a", x + 2, 16, 11, 11); R(g, "#9aa3b0", x + 5, 19, 5, 5); } } },
-  car_limo: { w: 58, h: 19, draw: g => { car(g, 58, 19, 8, 6, 36, 10, "#f4f4f6", "#9fc6e0"); R(g, "#f6d365", 0, 11, 58, 1); } },
-  car_super: { w: 46, h: 14, draw: g => { car(g, 46, 14, 5, 4, 16, 16, "#e9b730", "#1b2430"); R(g, "#fff3b0", 20, 7, 12, 1); } },
-  car_heli: { w: 50, h: 32, draw: (g, t) => { R(g, "#00000040", 8, 30, 34, 2); R(g, "#c33", 8, 14, 28, 11); R(g, "#e44", 10, 14, 24, 3); R(g, "#f6d365", 8, 20, 28, 1); R(g, "#9fc6e0", 30, 15, 8, 6); R(g, "#c33", 0, 17, 10, 3); R(g, "#c33", 0, 12, 3, 8); R(g, "#555", 21, 10, 2, 5); const bw = Math.floor(t / 70) % 2 ? 44 : 30; R(g, "#2a2f3c", Math.round(22 - bw / 2), 9, bw, 1); R(g, "#333", 9, 28, 28, 1); R(g, "#333", 13, 25, 1, 4); R(g, "#333", 30, 25, 1, 4); } },
-  /* —— 房子外觀裝潢 —— */
-  planter: { w: 28, h: 14, draw: (g, t) => { R(g, "#c0703a", 1, 6, 26, 8); R(g, "#e0914f", 1, 6, 26, 2); R(g, "#3fae4a", 2, 3, 24, 4); [["#ff6fa5", 5], ["#ffd24a", 10], ["#ff8a5c", 15], ["#c77dff", 20], ["#ff6fa5", 24]].forEach(([c, x], i) => { disc(g, c, x, 3 + (i % 2) + Math.round(Math.sin(t / 500 + i) * 0.6), 2.2); disc(g, "#fff3b0", x, 3 + (i % 2), 0.8); }); } },
-  awning: { w: 46, h: 26, draw: g => { R(g, "#8a5a3a", 2, 14, 2, 12); R(g, "#8a5a3a", 42, 14, 2, 12); for (let i = 0; i < 6; i++) R(g, i % 2 ? "#ffffff" : "#ff5a7a", 1 + i * 7.5, 6, 7.5, 8); R(g, "#d63354", 0, 4, 46, 3); for (let i = 0; i < 6; i++) disc(g, i % 2 ? "#ffffff" : "#ff5a7a", 4.7 + i * 7.5, 15, 3.5); } },
-  arch: { w: 52, h: 42, draw: (g, t) => { R(g, "#8a5a3a", 2, 14, 4, 28); R(g, "#8a5a3a", 46, 14, 4, 28); for (let i = 0; i <= 10; i++) { const a = Math.PI * i / 10, x = 26 - Math.cos(a) * 23, y = 16 - Math.sin(a) * 14; disc(g, "#3fae4a", x, y, 3.2); if (i % 2 === 0) disc(g, ["#ff6fa5", "#ffd24a", "#c77dff"][(i / 2) % 3], x, y - 1.5, 2); } for (const y of [22, 30, 38]) { disc(g, "#3fae4a", 4, y, 2.6); disc(g, "#3fae4a", 48, y, 2.6); disc(g, "#ff6fa5", 4, y - 1, 1.6); disc(g, "#ffd24a", 48, y - 1, 1.6); } } },
-  hedge: { w: 22, h: 18, draw: g => { R(g, "#6b4a2a", 8, 14, 6, 4); disc(g, "#2f9e4f", 6, 11, 6); disc(g, "#3fbf5f", 16, 11, 6); disc(g, "#3fbf5f", 11, 7, 7); [[5, 9, "#ff6fa5"], [12, 4, "#ffd24a"], [17, 10, "#ff6fa5"], [10, 10, "#ffffff"]].forEach(([x, y, c]) => disc(g, c, x, y, 1.4)); } },
-  flagpole: { w: 18, h: 56, draw: (g, t) => { const w = Math.sin(t / 250) * 1.5; R(g, "#a8801f", 5, 54, 8, 2); R(g, "#c8d0dc", 8, 6, 2, 50); disc(g, "#ffd24a", 9, 5, 2.5); R(g, "#e8456b", 10, 8 + w * 0.3, 8, 6); disc(g, "#ffd24a", 14, 11 + w * 0.3, 1.5); } },
-  fountain1: fountain(1), fountain2: fountain(2), fountain3: fountain(3)
-};
-// 串燈：掛在正面牆頂，寬度與牆高隨房子等級
-const bulbs = (w, wh) => ({ w, h: wh + 6, draw: (g, t) => {
-  const n = Math.max(6, Math.round(w / 9)), cl = ["#ff5a7a", "#ffd24a", "#5fd3ff", "#7be37b"];
-  for (let i = 0; i <= n; i++) {
-    const x = 2 + i * (w - 4) / n, y = 8 + Math.sin(Math.PI * ((i % 4) / 4)) * 3, c = cl[(i + Math.floor(t / 500)) % 4];
-    g.globalAlpha = 0.35; disc(g, c, x, y, 3.4); g.globalAlpha = 1; disc(g, c, x, y, 1.8);
-  }
-} });
-ART.car_bike = ART.bike;
-for (const k in ART) { const a = ART[k]; if (!a.w) a.w = 20; }
+}
+
+/* ───────── 預覽（造型商店、花圃選單、車庫的小圖：用 3D 離屏渲染後貼到 2D 畫布）───────── */
+let PV = null;
+function pv() {
+  if (PV) return PV;
+  const cv = document.createElement("canvas"), r = new THREE.WebGLRenderer({ canvas: cv, alpha: true, antialias: true, preserveDrawingBuffer: true }); r.setClearColor(0x000000, 0);
+  const sc = new THREE.Scene(); sc.add(new THREE.HemisphereLight("#ffffff", "#9aa8b8", 1.15)); const dl = new THREE.DirectionalLight("#fff4e0", 1.2); dl.position.set(40, 80, 60); sc.add(dl);
+  PV = { r, sc, cam: new THREE.PerspectiveCamera(30, 1, 1, 1000), cv }; return PV;
+}
+function shot(obj, w, h, d, ty, yaw = 0.5, el = 0.3) {
+  const { r, sc, cam, cv } = pv(); r.setPixelRatio(1); r.setSize(Math.round(w * 3), Math.round(h * 3), false); cam.aspect = w / h; cam.updateProjectionMatrix();
+  cam.position.set(Math.sin(yaw) * Math.cos(el) * d, ty + Math.sin(el) * d, Math.cos(yaw) * Math.cos(el) * d); cam.lookAt(0, ty, 0);
+  sc.add(obj); r.render(sc, cam); sc.remove(obj); return cv;
+}
+const free3 = o3 => o3.traverse(x => { x.geometry?.dispose?.(); });
+const catCache = new Map();
+export function drawChar(g, cx, fy, L, t = 0, walk = false, face = 1, sit = false) {
+  try {
+    const l2 = L.fur ? L : { ...L, fur: { color: L.skin.color } }, key = [l2.skin.id, l2.fur?.id, l2.hair?.id, l2.outfit.id, l2.acc?.id].join("|");
+    let rig = catCache.get(key); if (!rig) { if (catCache.size > 60) catCache.clear(); rig = buildCat(l2); catCache.set(key, rig); }
+    rig.update(t, walk, sit); rig.root.rotation.y = 0.45;
+    g.drawImage(shot(rig.root, 40, 44, 78, 15, 0, 0.22), cx - 20, fy - 41, 40, 44);
+  } catch (e) { /* 裝置不支援 WebGL 時不畫預覽 */ }
+}
+export function drawPlant(g, P, s) { try { const m = plantMesh(P, s); g.drawImage(shot(m, 32, 46, 105, 22, 0.4, 0.25), 0, 0, 32, 46); free3(m); } catch (e) { /* 忽略 */ } }
+export function drawCarPreview(g, id, cw, ch) { try { const m = MODEL[id].mk({}, {}); g.drawImage(shot(m, cw, ch, 96, 6, 0.6, 0.3), 0, 0, cw, ch); free3(m); } catch (e) { /* 忽略 */ } }
 
 // 管理員可指定「學習分類」放在地圖上的哪個位置
 export const SLOTS = [
@@ -213,33 +436,30 @@ export const SLOTS = [
   { key: "tv", label: "房子・客廳電視", fit: "mp3", minTier: 3 }
 ];
 
-/* ───────── 地圖：依房子等級（tier 0～6）產生牆、物品、路徑 ───────── */
+/* ───────── 地圖邏輯（牆、物品、尋路；與 2D 版相同）───────── */
 export function buildMap(tierIn, carsIn = [], decoIn = 0) {
   const tier = Math.max(0, Math.min(6, tierIn | 0)), deco = Math.max(0, Math.min(6, decoIn | 0));
-  const hw = HW[tier], hh = HH[tier], hx = Math.round(DOOR_X - hw / 2), hy = HY, wallH = 18 + tier * 3;
+  const hw = HW[tier], hh = HH[tier], hx = Math.round(DOOR_X - hw / 2), hy = HY, wallH = 34 + tier * 3;
   const walls = [], solids = [], objs = [];
   function seg(x0, y0, x1, y1, fence) {
     const horiz = x1 - x0 >= y1 - y0, len = horiz ? x1 - x0 : y1 - y0, n = Math.max(1, Math.ceil(len / 30));
     for (let i = 0; i < n; i++) {
       const a = len * i / n, b = len * (i + 1) / n;
       const s = horiz ? { x0: x0 + a, x1: x0 + b, y0, y1 } : { x0, x1, y0: y0 + a, y1: y0 + b };
-      s.fence = !!fence; s.h = fence ? 7 : wallH; s.horiz = horiz; s.win = !fence && i % 2 === 1;
+      s.fence = !!fence; s.h = fence ? 9 : wallH; s.horiz = horiz; s.win = !fence && i % 2 === 1;
       s.cx = (s.x0 + s.x1) / 2; s.cy = (s.y0 + s.y1) / 2; walls.push(s);
     }
   }
   const hwall = (y, xa, xb, gaps, fence) => { let a = xa; for (const [g0, g1] of gaps) { if (g0 > a) seg(a, y - 3, g0, y + 3, fence); a = g1; } if (a < xb) seg(a, y - 3, xb, y + 3, fence); };
   const vwall = (x, ya, yb, gaps, fence) => { let a = ya; for (const [g0, g1] of gaps) { if (g0 > a) seg(x - 3, a, x + 3, g0, fence); a = g1; } if (a < yb) seg(x - 3, a, x + 3, yb, fence); };
-  // 房子（南面中央有門）
   hwall(hy, hx, hx + hw, []); hwall(hy + hh, hx, hx + hw, [[DOOR_X - 18, DOOR_X + 18]]); vwall(hx, hy, hy + hh, []); vwall(hx + hw, hy, hy + hh, []);
-  // 花園圍籬（北面有柵門）——位置在房子的正南方遠處
   vwall(10, 350 + GY, 548 + GY, [], true); vwall(630, 350 + GY, 548 + GY, [], true); hwall(350 + GY, 10, 630, [[296, 344]], true); hwall(548 + GY, 10, 630, [], true);
 
   const add = (id, label, x, fy, fp, ex = {}) => {
-    const a = ex.art || ART[id], ob = { id, label, key: id, fx: x, fy, w: a.w, h: a.h, art: a, fw: fp[0], fh: fp[1], sx: x, sy: fy + 16, ...ex };
+    const a = ex.art || MODEL[id], ob = { id, label, key: id, fx: x, fy, w: a.w, h: a.h, art: a, fw: fp[0], fh: fp[1], sx: x, sy: fy + 16, ...ex };
     objs.push(ob); if (fp[0] > 0) solids.push([x - fp[0] / 2, fy - fp[1], x + fp[0] / 2, fy + 2]); return ob;
   };
   const rnd = Math.round, fy0 = hy + hh + 20;
-  /* 房子裡（從外面看不到，進屋後屋頂變透明才看得到） */
   add("pc", "電腦桌", hx + 30, hy + 34, [36, 8], { slot: 1, fit: "mp3", inside: 1, sx: hx + 30, sy: hy + 50 });
   add("notebook", "我的筆記", hx + hw / 2, hy + 28, [18, 8], { link: "notes", inside: 1, sx: hx + hw / 2, sy: hy + 44 });
   add("shelf", "閱讀書櫃", hx + hw - 28, hy + 36, [22, 8], { link: "reading", inside: 1, sx: hx + hw - 28, sy: hy + 52 });
@@ -249,7 +469,6 @@ export function buildMap(tierIn, carsIn = [], decoIn = 0) {
   if (tier >= 3) add("tv", "客廳電視", hx + hw - 40, rnd(hy + hh * 0.52), [26, 6], { slot: 1, fit: "mp3", inside: 1, sy: rnd(hy + hh * 0.52) + 14, sx: hx + hw - 40 });
   if (tier >= 4) add("piano", "鋼琴", hx + 70, rnd(hy + hh * 0.55), [34, 8], { decor: 1, inside: 1 });
   if (tier >= 5) add("aquarium", "水族箱", hx + 130, rnd(hy + hh * 0.5), [28, 6], { decor: 1, inside: 1 });
-  /* 前院 */
   add("mailbox", "信箱", 372, fy0 + 4, [8, 6], { mail: 1, sx: 372, sy: fy0 + 16 });
   if (tier >= 2) { add("lamp", "路燈", 292, fy0, [4, 4], { decor: 1 }); add("lamp", "路燈", 348, fy0, [4, 4], { decor: 1 }); }
   if (tier === 3) add("fountain1", "噴泉", 238, fy0 + 22, [28, 12], { decor: 1 });
@@ -263,32 +482,25 @@ export function buildMap(tierIn, carsIn = [], decoIn = 0) {
   }
   if (tier >= 5) { add("deckchair", "躺椅", 60, 274, [18, 8], { decor: 1 }); add("deckchair", "躺椅", 100, 274, [18, 8], { decor: 1 }); }
   if (tier >= 6) { add("statue", "黃金雕像", 430, fy0 + 12, [12, 8], { decor: 1 }); add("statue", "黃金雕像", 200, fy0 + 12, [12, 8], { decor: 1 }); }
-  /* 房子外觀裝潢（每看一次廣告＝學完一個新檔案，升一級；等級由低到高累積） */
-  const fyw = hy + hh;   // 正面牆的底邊
+  const fyw = hy + hh;
   if (deco >= 1) { add("planter", "花箱", hx + 24, fyw + 9, [0, 0], { decor: 1 }); add("planter", "花箱", hx + hw - 24, fyw + 9, [0, 0], { decor: 1 }); }
   if (deco >= 2) add("awning", "遮陽棚", DOOR_X, fyw + 5, [0, 0], { decor: 1 });
-  if (deco >= 3) add("lights", "串燈", hx + hw / 2, fyw + 4, [0, 0], { decor: 1, art: bulbs(hw - 10, wallH) });
+  if (deco >= 3) add("lights", "串燈", hx + hw / 2, fyw + 4, [0, 0], { decor: 1, art: bulbsModel(hw - 10, wallH) });
   if (deco >= 4) add("arch", "花拱門", DOOR_X, fyw + 16, [0, 0], { decor: 1 });
   if (deco >= 5) { add("hedge", "樹籬", hx + 8, fyw + 12, [0, 0], { decor: 1 }); add("hedge", "樹籬", hx + hw - 8, fyw + 12, [0, 0], { decor: 1 }); }
   if (deco >= 6) { add("flagpole", "旗幟", hx + hw + 18, fyw + 10, [0, 0], { decor: 1 }); add("flagpole", "旗幟", hx - 18, fyw + 10, [0, 0], { decor: 1 }); }
   [[60, 70], [230, 60], [380, 76], [616, 196], [616, 312], [30, 346], [90, 450], [140, 505], [560, 450], [400, 480], [220, 490], [610, 520]].forEach(([x, y]) => add("tree", "樹", x, y, [8, 6], { decor: 1 }));
-  /* 停車位：停放玩家買的車（點車可打開車庫） */
   const cap = tier >= 3 ? 2 : 1;
-  (carsIn || []).filter(id => ART[id] && CAR_BY[id]).slice(0, cap).forEach((id, i) => {
-    const a = ART[id], p = SPOTS[i];
-    add(id, CAR_BY[id].name, p.x, p.y, [a.w, 12], { garage: 1, sx: p.x, sy: p.y + 14 });
-  });
-  /* 宮廷會議室（東北遠處，半開放） */
+  (carsIn || []).filter(id => MODEL[id] && CAR_BY[id]).slice(0, cap).forEach((id, i) => { const a = MODEL[id], p = SPOTS[i]; add(id, CAR_BY[id].name, p.x, p.y, [a.w, 12], { garage: 1, sx: p.x, sy: p.y + 14 }); });
   [[466, 34], [616, 34], [466, 132], [541, 132], [616, 132]].forEach(([x, y]) => add("pillar", "紅柱", x, y, [8, 6], { decor: 1 }));
   add("screen", "投影幕", 541, 40, [60, 6], { slot: 1, fit: "mp3", sx: 541, sy: 56 });
   add("table", "會議長桌", 541, 92, [96, 14], { decor: 1, tip: "會議長桌・點椅子坐下開會" });
   add("lantern", "宮燈", 500, 146, [4, 4], { decor: 1 }); add("lantern", "宮燈", 582, 146, [4, 4], { decor: 1 });
   [505, 529, 553, 577].forEach((x, i) => { add("chair", `座位 ${i + 1}`, x, 66, [0, 0], { seat: i + 1, sx: x, sy: 66 }); add("chair", `座位 ${i + 5}`, x, 104, [0, 0], { seat: i + 5, sx: x, sy: 104 }); });
-  /* 花園 */
   add("well", "水井", 30, 372 + GY, [14, 8], { decor: 1 }); add("scarecrow", "稻草人", 440, 375 + GY, [8, 6], { decor: 1 });
   add("greenhouse", "玻璃溫室", 540, 456 + GY, [46, 12], { slot: 1, fit: "nutrition", sx: 540, sy: 474 + GY });
   add("windmill", "風車", 592, 392 + GY, [10, 6], { slot: 1, fit: "nutrition", sx: 592, sy: 408 + GY });
-  const plots = PLOT_POS.map((p, i) => ({ plot: 1, i, fx: p.x, fy: p.y, sx: p.x, sy: p.y, unlocked: i < PLOT_COUNT[tier] }));
+  const plots = PLOT_POS.map((p, i) => ({ plot: 1, i, fx: p.x, fy: p.y, sx: p.x, sy: p.y, w: 34, h: 24, unlocked: i < PLOT_COUNT[tier] }));
 
   const blocked = (x, y) => {
     if (x < 8 || x > WW - 8 || y < 8 || y > WH - 8) return true;
@@ -338,73 +550,178 @@ export function buildMap(tierIn, carsIn = [], decoIn = 0) {
   };
 }
 
-/* ───────── 世界引擎 ───────── */
+/* 地面貼圖（草地、小徑、停車位、房子地板、地毯、宮廷平台…畫在一張大畫布上，再貼到 3D 地板） */
+function paintGround(M, T) {
+  const cv = document.createElement("canvas"); cv.width = WW * 2; cv.height = WH * 2;
+  const gc = cv.getContext("2d"); gc.scale(2, 2);
+  const F = (col, x, y, w, h) => { gc.fillStyle = vivid(col); gc.fillRect(x, y, w, h); };
+  for (let ty = 0; ty < WH; ty += 32) for (let tx = 0; tx < WW; tx += 32) F(((tx + ty) / 32) % 2 ? "#66b354" : "#6dbb5a", tx, ty, 32, 32);
+  for (let ty = 350 + GY; ty < WH; ty += 32) for (let tx = 0; tx < WW; tx += 32) F(((tx + ty) / 32) % 2 ? "#5ca24b" : "#62aa51", tx, ty, 32, 32);
+  const { hx, hy, hw, hh } = M;
+  F("#cbbd9a", 308, hy + hh, 24, 380 + GY - (hy + hh)); for (let y = hy + hh; y < 380 + GY; y += 8) F("#b5a784", 308, y, 24, 1);
+  F("#9aa0aa", PAD.x0, PAD.y0, PAD.x1 - PAD.x0, PAD.y1 - PAD.y0); F("#8a909a", PAD.x0, PAD.y0, PAD.x1 - PAD.x0, 2);
+  [PAD.y0 + 8, 270, PAD.y1 - 6].forEach(y => F("#e8ecf2", PAD.x0 + 8, y, PAD.x1 - PAD.x0 - 16, 1));
+  F(T.floor, hx, hy, hw, hh);
+  for (let ty = 0; ty < hh; ty += 16) for (let tx = 0; tx < hw; tx += 16) if (((tx + ty) / 16) % 2) F(T.floor2, hx + tx, hy + ty, Math.min(16, hw - tx), Math.min(16, hh - ty));
+  F(T.accent, DOOR_X - 18, hy + hh - 2, 36, 4);
+  if (M.rug) { const r = M.rug; F("#8e1a2a", r.x0, r.y0, r.x1 - r.x0, r.y1 - r.y0); F(T.accent, r.x0, r.y0, r.x1 - r.x0, 2); F(T.accent, r.x0, r.y1 - 2, r.x1 - r.x0, 2); F("#a3162f", r.x0 + 6, r.y0 + 6, r.x1 - r.x0 - 12, r.y1 - r.y0 - 12); }
+  for (let ty = PAV.y0; ty < PAV.y1; ty += 12) for (let tx = PAV.x0; tx < PAV.x1; tx += 12) F(((tx + ty) / 12) % 2 ? "#cfc8b8" : "#d8d2c4", tx, ty, Math.min(12, PAV.x1 - tx), Math.min(12, PAV.y1 - ty));
+  F("#f6d365", PAV.x0 - 3, PAV.y0 - 3, PAV.x1 - PAV.x0 + 6, 3); F("#f6d365", PAV.x0 - 3, PAV.y1, PAV.x1 - PAV.x0 + 6, 3); F("#f6d365", PAV.x0 - 3, PAV.y0, 3, PAV.y1 - PAV.y0); F("#f6d365", PAV.x1, PAV.y0, 3, PAV.y1 - PAV.y0);
+  F("#c9c2b0", 520, 140, 42, 6); F("#b8b19f", 524, 146, 34, 5);
+  F("#8e1a2a", 480, 60, 122, 52); F("#f6d365", 480, 60, 122, 2); F("#f6d365", 480, 110, 122, 2); F("#a3162f", 486, 66, 110, 40);
+  return cv;
+}
+
+/* ───────── 世界引擎（three.js）───────── */
 export function createWorld(o) {
-  const S = 3, c = o.canvas, g = c.getContext("2d"); c.width = W * S; c.height = H * S; c.style.imageRendering = "auto"; g.imageSmoothingEnabled = true; g.imageSmoothingQuality = "high";
+  const c = o.canvas;
+  let renderer;
+  try { renderer = new THREE.WebGLRenderer({ canvas: c, antialias: true, powerPreference: "high-performance" }); }
+  catch (e) { o.whereEl.textContent = "此裝置不支援 3D 畫面"; return { start() {}, stop() {}, destroy() {}, refresh() {}, goto() {} }; }
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2)); renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   const ac = new AbortController(), sig = { signal: ac.signal };
-  const T0 = Date.now(), SPEED = 70, CX = W / 2, CY = H * 0.62;
-  const ZMIN = 0.6, ZMAX = 2.6, KMIN = 0.32, KMAX = 0.98, K0 = 0.65;
-  let M = null, tier = -1, mapKey = "", groundCv = null, wallCol = null;
-  let pos = { x: DOOR_X, y: 320 }, path = [], face = 1, raf = 0, last = 0, near = null, sitting = null, pendingSit = null;
-  let map = {}, unplaced = [], areaName = "", chips = [], drag = null, roofA = 0.93, roofH = 1;
-  let ang = 0, angT = 0, Z = 1, Zt = 1, K = K0, Kt = K0, cs = 1, sn = 0, SH = 1;
+  const scene = new THREE.Scene(); scene.background = new THREE.Color("#a8dcff"); scene.fog = new THREE.Fog("#a8dcff", 460, 1100);
+  const cam = new THREE.PerspectiveCamera(35, 0.6, 4, 2200);
+  scene.add(new THREE.HemisphereLight("#d8efff", "#7bbf62", 1.05));
+  const sun = new THREE.DirectionalLight("#fff1d6", 1.35); sun.castShadow = true; sun.shadow.mapSize.set(1536, 1536);
+  Object.assign(sun.shadow.camera, { left: -130, right: 130, top: 130, bottom: -130, near: 10, far: 520 }); sun.shadow.camera.updateProjectionMatrix(); sun.shadow.bias = -0.0005; sun.shadow.normalBias = 0.5;
+  scene.add(sun, sun.target);
+  const farGround = new THREE.Mesh(new THREE.PlaneGeometry(6000, 6000), new THREE.MeshLambertMaterial({ color: "#5cb85a" })); farGround.rotation.x = -Math.PI / 2; farGround.position.set(WW / 2, -0.6, WH / 2); farGround.receiveShadow = true; scene.add(farGround);
+  const markGeo = new THREE.ConeGeometry(2.8, 6, 8).rotateX(Math.PI), markMat = new THREE.MeshBasicMaterial({ color: "#ffd24a" }), markMat2 = new THREE.MeshBasicMaterial({ color: "#cfe3ff" });
+  const proxyMat = new THREE.MeshBasicMaterial({ color: "#000" });
+  const T0 = Date.now(), SPEED = 70, ZMIN = 0.5, ZMAX = 2.6, PMIN = 0.2, PMAX = 1.3, P0 = 0.62;
+  let M = null, mapKey = "", worldG = null, groundTex = null, roofMats = null, pavMats = null, poolTex = null;
+  let pos = { x: DOOR_X, y: 320 }, path = [], raf = 0, last = 0, near = null, sitting = null, pendingSit = null, yaw = 0;
+  let map = {}, unplaced = [], areaName = "", chips = [], markers = [], anims = [], pickables = [], plotNodes = [], drag = null, roofO = 1, pavO = 0.93, cw = 0, ch = 0;
+  let ang = 0, angT = 0, Z = 1, Zt = 1, pit = P0, pitT = P0, rig = null, rigKey = "";
   const ptrs = new Map(); let pinch = null;
   const carsKey = () => (o.cars ? o.cars() : []).join(","), decoN = () => (o.deco ? o.deco() : 0) | 0, keyOf = T => T.tier + "|" + carsKey() + "|" + decoN();
+  const ray = new THREE.Raycaster(), ndc = new THREE.Vector2(), gPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), hitV = new THREE.Vector3(), pv3 = new THREE.Vector3();
 
-  // 世界座標 → 畫面座標（第三個值＝離鏡頭的遠近，用來排序）
-  const P = (wx, wy) => { const dx = wx - pos.x, dy = wy - pos.y, ry = -dx * sn + dy * cs; return [CX + (dx * cs + dy * sn) * Z, CY + ry * K * Z, ry]; };
-  // 多邊形：填色＋卡通描邊
-  const poly = (pts, fill) => { g.beginPath(); pts.forEach((p, i) => i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1])); g.closePath(); g.fillStyle = fill; g.fill(); g.lineJoin = "round"; g.strokeStyle = "rgba(90,50,45,.5)"; g.lineWidth = 0.8; g.stroke(); };
-  const FSIDE = ["#7a5a34", "#8a6a3e", "#9a7a4a", "#b08a52"];
-  const SHD = [0.74, 0.86, 0.97, 1.08];
-  // 立體方塊（四面＋頂面），hb／ht＝底部／頂部離地高度
-  const prism = (x0, y0, x1, y1, hb, ht, col) => {
-    const pts = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]].map(p => P(p[0], p[1]));
-    const es = [0, 1, 2, 3].map(i => ({ a: pts[i], b: pts[(i + 1) % 4], d: pts[i][2] + pts[(i + 1) % 4][2] })).sort((p, q) => p.d - q.d);
-    es.forEach((e, k) => poly([[e.a[0], e.a[1] - hb * SH], [e.b[0], e.b[1] - hb * SH], [e.b[0], e.b[1] - ht * SH], [e.a[0], e.a[1] - ht * SH]], shade(col, SHD[k])));
-    poly(pts.map(p => [p[0], p[1] - ht * SH]), shade(col, 1.15));
-  };
-  // 錐形塔頂
-  const pyramid = (cx, cy, r, hb, ha, col) => {
-    const base = [[cx - r, cy - r], [cx + r, cy - r], [cx + r, cy + r], [cx - r, cy + r]].map(p => P(p[0], p[1])), ap = P(cx, cy), apex = [ap[0], ap[1] - ha * SH];
-    const fs = [0, 1, 2, 3].map(i => ({ a: base[i], b: base[(i + 1) % 4], d: base[i][2] + base[(i + 1) % 4][2] })).sort((p, q) => p.d - q.d);
-    fs.forEach((f, k) => poly([[f.a[0], f.a[1] - hb * SH], [f.b[0], f.b[1] - hb * SH], apex], shade(col, SHD[k])));
-  };
+  function dispose(g) {
+    g.traverse(x => {
+      if (x.userData.keep) return;
+      x.geometry?.dispose?.();
+      const ms = Array.isArray(x.material) ? x.material : x.material ? [x.material] : [];
+      ms.forEach(m => { if (m !== MAT && m !== MATG && m !== proxyMat) { m.map?.dispose?.(); m.dispose?.(); } });
+    });
+  }
 
-  /* 靜態地面（每次房子升級／換車重畫一次；解析度 2 倍） */
-  function paintGround(T) {
-    const gc = groundCv.getContext("2d"); gc.scale(2, 2);
-    const F = (col, x, y, w, h) => { gc.fillStyle = vivid(col); gc.fillRect(x, y, w, h); };
-    for (let ty = 0; ty < WH; ty += 32) for (let tx = 0; tx < WW; tx += 32) F(((tx + ty) / 32) % 2 ? "#66b354" : "#6dbb5a", tx, ty, 32, 32);
-    for (let ty = 350 + GY; ty < WH; ty += 32) for (let tx = 0; tx < WW; tx += 32) F(((tx + ty) / 32) % 2 ? "#5ca24b" : "#62aa51", tx, ty, 32, 32);
-    const { hx, hy, hw, hh } = M;
-    // 從房子大門一路通到花園柵門的小徑
-    F("#cbbd9a", 308, hy + hh, 24, 380 + GY - (hy + hh)); for (let y = hy + hh; y < 380 + GY; y += 8) F("#b5a784", 308, y, 24, 1);
-    // 停車位
-    F("#9aa0aa", PAD.x0, PAD.y0, PAD.x1 - PAD.x0, PAD.y1 - PAD.y0); F("#8a909a", PAD.x0, PAD.y0, PAD.x1 - PAD.x0, 2);
-    [PAD.y0 + 8, 270, PAD.y1 - 6].forEach(y => F("#e8ecf2", PAD.x0 + 8, y, PAD.x1 - PAD.x0 - 16, 1));
-    F(T.floor, hx, hy, hw, hh);
-    for (let ty = 0; ty < hh; ty += 16) for (let tx = 0; tx < hw; tx += 16) if (((tx + ty) / 16) % 2) F(T.floor2, hx + tx, hy + ty, Math.min(16, hw - tx), Math.min(16, hh - ty));
-    F(T.accent, DOOR_X - 18, hy + hh - 2, 36, 4);
-    if (M.rug) { const r = M.rug; F("#8e1a2a", r.x0, r.y0, r.x1 - r.x0, r.y1 - r.y0); F(T.accent, r.x0, r.y0, r.x1 - r.x0, 2); F(T.accent, r.x0, r.y1 - 2, r.x1 - r.x0, 2); F("#a3162f", r.x0 + 6, r.y0 + 6, r.x1 - r.x0 - 12, r.y1 - r.y0 - 12); }
-    if (M.pool) { const p = M.pool; F("#e9e4d6", p.x0 - 5, p.y0 - 5, p.x1 - p.x0 + 10, p.y1 - p.y0 + 10); F("#cfc8b6", p.x0 - 5, p.y1 + 3, p.x1 - p.x0 + 10, 2); }
-    // 宮廷會議室平台
-    for (let ty = PAV.y0; ty < PAV.y1; ty += 12) for (let tx = PAV.x0; tx < PAV.x1; tx += 12) F(((tx + ty) / 12) % 2 ? "#cfc8b8" : "#d8d2c4", tx, ty, Math.min(12, PAV.x1 - tx), Math.min(12, PAV.y1 - ty));
-    F("#f6d365", PAV.x0 - 3, PAV.y0 - 3, PAV.x1 - PAV.x0 + 6, 3); F("#f6d365", PAV.x0 - 3, PAV.y1, PAV.x1 - PAV.x0 + 6, 3); F("#f6d365", PAV.x0 - 3, PAV.y0, 3, PAV.y1 - PAV.y0); F("#f6d365", PAV.x1, PAV.y0, 3, PAV.y1 - PAV.y0);
-    F("#c9c2b0", 520, 140, 42, 6); F("#b8b19f", 524, 146, 34, 5);
-    F("#8e1a2a", 480, 60, 122, 52); F("#f6d365", 480, 60, 122, 2); F("#f6d365", 480, 110, 122, 2); F("#a3162f", 486, 66, 110, 40);
+  /* 依房子等級／車子／裝潢，重建整個 3D 世界 */
+  function buildScene(T) {
+    if (worldG) { scene.remove(worldG); dispose(worldG); }
+    worldG = new THREE.Group(); scene.add(worldG);
+    anims = []; chips = []; markers = []; pickables = []; plotNodes = [];
+    const hx = M.hx, hy = M.hy, hw = M.hw, hh = M.hh, eh = M.wallH, cx = hx + hw / 2, cz = hy + hh / 2;
+    // 地面
+    groundTex = new THREE.CanvasTexture(paintGround(M, T)); groundTex.colorSpace = THREE.SRGBColorSpace; groundTex.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+    const ground = new THREE.Mesh(new THREE.PlaneGeometry(WW, WH), new THREE.MeshLambertMaterial({ map: groundTex })); ground.rotation.x = -Math.PI / 2; ground.position.set(WW / 2, 0, WH / 2); ground.receiveShadow = true; worldG.add(ground);
+    // 牆與圍籬（InstancedMesh：一次畫完）
+    const solidW = M.walls.filter(w => !w.fence), fenceW = M.walls.filter(w => w.fence), dm = new THREE.Matrix4();
+    const inst = (list, color) => {
+      const im = new THREE.InstancedMesh(UB, new THREE.MeshLambertMaterial({ color: C(color) }), Math.max(1, list.length)); im.frustumCulled = false; im.castShadow = true; im.receiveShadow = true;
+      list.forEach((w, i) => { dm.compose(new THREE.Vector3(w.cx, w.h / 2, w.cy), new THREE.Quaternion(), new THREE.Vector3(w.x1 - w.x0, w.h, w.y1 - w.y0)); im.setMatrixAt(i, dm); }); im.count = list.length; im.instanceMatrix.needsUpdate = true; worldG.add(im);
+    };
+    inst(solidW, T.wall); inst(fenceW, "#b08a52");
+    // 窗戶、門框、牆頂飾邊
+    const dt = new Bld(); const wc = shade(vivid(T.wall), 0.82);
+    for (const w of solidW) {
+      dt.box(wc, w.x1 - w.x0 + 0.6, 2.2, w.y1 - w.y0 + 0.6, w.cx, w.h - 2.2, w.cy);
+      if (!w.win) continue;
+      if (w.horiz) { const ww = (w.x1 - w.x0) * 0.42; for (const zs of [w.y0 - 0.3, w.y1 + 0.3]) { dt.box("#ffffff", ww + 2, w.h * 0.38, 0.5, w.cx, w.h * 0.36, zs); dt.box("#bfe6fb", ww, w.h * 0.3, 0.7, w.cx, w.h * 0.4, zs); } }
+      else { const ww = (w.y1 - w.y0) * 0.42; for (const xs of [w.x0 - 0.3, w.x1 + 0.3]) { dt.box("#ffffff", 0.5, w.h * 0.38, ww + 2, xs, w.h * 0.36, w.cy); dt.box("#bfe6fb", 0.7, w.h * 0.3, ww, xs, w.h * 0.4, w.cy); } }
+    }
+    for (const s of [-1, 1]) dt.box("#8a5a3a", 3, eh, 7, DOOR_X + s * 19.5, 0, hy + hh);
+    dt.box("#8a5a3a", 42, 3, 7.4, DOOR_X, eh - 3, hy + hh); dt.box("#cbbd9a", 38, 0.8, 12, DOOR_X, 0, hy + hh + 6);
+    worldG.add(dt.mesh());
+    // 泳池
+    if (M.pool) {
+      const p = M.pool, pw = p.x1 - p.x0, ph = p.y1 - p.y0, pb = new Bld();
+      pb.box("#e9e4d6", pw + 10, 2.6, 5, (p.x0 + p.x1) / 2, 0, p.y0 - 2.5); pb.box("#e9e4d6", pw + 10, 2.6, 5, (p.x0 + p.x1) / 2, 0, p.y1 + 2.5); pb.box("#e9e4d6", 5, 2.6, ph, p.x0 - 2.5, 0, (p.y0 + p.y1) / 2); pb.box("#e9e4d6", 5, 2.6, ph, p.x1 + 2.5, 0, (p.y0 + p.y1) / 2);
+      worldG.add(pb.mesh());
+      const wc2 = document.createElement("canvas"); wc2.width = wc2.height = 64; const wx = wc2.getContext("2d"); wx.fillStyle = "#3fb6e0"; wx.fillRect(0, 0, 64, 64); wx.strokeStyle = "#8fe0ff"; wx.lineWidth = 2;
+      for (let k = 0; k < 4; k++) { wx.beginPath(); for (let x = 0; x <= 64; x += 4) wx.lineTo(x, 8 + k * 16 + Math.sin(x / 8 + k) * 3); wx.stroke(); }
+      poolTex = new THREE.CanvasTexture(wc2); poolTex.wrapS = poolTex.wrapT = THREE.RepeatWrapping; poolTex.colorSpace = THREE.SRGBColorSpace; poolTex.repeat.set(pw / 30, ph / 30);
+      const water = new THREE.Mesh(new THREE.PlaneGeometry(pw, ph), new THREE.MeshLambertMaterial({ map: poolTex })); water.rotation.x = -Math.PI / 2; water.position.set((p.x0 + p.x1) / 2, 1.5, (p.y0 + p.y1) / 2); water.receiveShadow = true; worldG.add(water);
+    } else poolTex = null;
+    // 物品
+    for (const b of M.objs) {
+      const g = b.art.mk(T, b); g.position.set(b.fx, 0, b.fy); if (b.seat >= 5) g.rotation.y = Math.PI; g.userData.ob = b;
+      if (g.userData.upd) anims.push(g.userData.upd);
+      if (b.slot || b.link || b.mail || b.garage || b.seat) {
+        const px = new THREE.Mesh(new THREE.BoxGeometry(Math.max(14, b.w * 1.1), b.h + 4, Math.max(16, b.fh + 10)), proxyMat); px.position.y = (b.h + 4) / 2; px.visible = false; g.add(px); pickables.push(g);
+      }
+      worldG.add(g); b.node = g;
+    }
+    // 花圃（土壤＋植物；狀態改變時才重建）
+    for (const pl of M.plots) {
+      const g = new THREE.Group(); g.position.set(pl.fx, 0, pl.fy); g.userData.ob = pl; pl.node = g; worldG.add(g);
+      if (pl.unlocked) { const px = new THREE.Mesh(new THREE.BoxGeometry(36, 30, 30), proxyMat); px.position.y = 15; px.visible = false; g.add(px); pickables.push(g); }
+      plotNodes.push({ pl, g, sig: "?" });
+    }
+    // 房子屋頂（依等級換造型；人在屋裡時變透明）
+    buildHouseRoof(T, cx, cz, eh); buildPavilionRoof();
+    // 箭頭與名稱標籤
+    M.objs.forEach(b => {
+      let txt = null, cls = "obj";
+      if (b.tip) { txt = b.tip; cls = "tip"; } else if (b.slot || b.link || b.mail || b.garage) { const i = info(b); if (i) txt = (i.lock ? "🔒 " : "") + i.name; }
+      if (txt) { const el = document.createElement("span"); el.className = "g-tag " + cls; el.textContent = txt; o.tagsEl.appendChild(el); chips.push({ ob: b, el }); }
+      if (b.slot || b.link || b.mail || b.garage) addMarker(b, markMat);
+      if (b.seat) addMarker(b, markMat2, 0.6);
+    });
+    M.plots.forEach(pl => { if (pl.unlocked) addMarker(pl, markMat); });
+  }
+  function addMarker(b, mat, s = 1) { const m = new THREE.Mesh(markGeo, mat); m.scale.setScalar(s); m.userData.keep = true; m.visible = false; worldG.add(m); markers.push({ b, m }); }
+  function buildHouseRoof(T, cx, cz, eh) {
+    const rf = ROOF[M.tier], ov = 5 + M.tier, x0 = M.hx - ov, x1 = M.hx + M.hw + ov, z0 = M.hy - ov, z1 = M.hy + M.hh + ov, hgt = rf.h, col = vivid(rf.col);
+    const b = new Bld([cx, eh - 4, cz]), gl = new Bld([cx, eh, cz]);
+    if (rf.style === "flat") {
+      b.box(col, x1 - x0, 4, z1 - z0, cx, eh, cz); b.box(shade(col, 0.8), x1 - x0 + 1, 3, z1 - z0 + 1, cx, eh - 3, cz);
+      gl.box("#8fd8f5", x1 - x0 - 60, 18, z1 - z0 - 52, cx, eh + 4, cz); b.box("#dfe6ee", x1 - x0 - 54, 3, z1 - z0 - 46, cx, eh + 22, cz); b.box("#fff", x1 - x0 - 20, 1.2, z1 - z0 - 20, cx, eh + 4, cz);
+    } else {
+      const ins = rf.style === "gable" ? 0 : Math.min((z1 - z0) * 0.42, 70), yR = eh + hgt, A = [x0, eh, z0], B = [x1, eh, z0], Cc = [x1, eh, z1], D = [x0, eh, z1], R0 = [x0 + ins, yR, cz], R1 = [x1 - ins, yR, cz];
+      b.quad(shade(col, 0.78), A, B, R1, R0); b.quad(shade(col, 1.12), D, Cc, R1, R0); b.tri(shade(col, 0.9), A, D, R0); b.tri(shade(col, 0.95), B, Cc, R1);
+      b.box(shade(col, 1.35), x1 - x0 - 2 * ins + 2, 1.8, 1.8, cx, yR - 0.8, cz);
+      for (const zz of [z0, z1]) b.box(shade(col, 1.3), x1 - x0 + 1, 1.6, 1.6, cx, eh - 0.8, zz);
+    }
+    if (rf.chim >= 1) b.box("#8a5a4a", 9, hgt + 12, 9, M.hx + M.hw * 0.7, eh, cz - 9);
+    if (rf.chim >= 2) b.box("#8a5a4a", 9, hgt + 12, 9, M.hx + M.hw * 0.28, eh, cz + 9);
+    if (rf.tower) { b.box(vivid(T.wall), 34, hgt + 22, 34, cx, eh, cz); b.pyr("#2f7a68", 24, 34, cx, eh + hgt + 22, cz); b.cyl("#f6d365", 0.8, 8, cx, eh + hgt + 56, cz); }
+    if (rf.palace) {
+      for (const [x, z] of [[x0 + 16, z0 + 16], [x1 - 16, z0 + 16], [x0 + 16, z1 - 16], [x1 - 16, z1 - 16]]) { b.cyl("#e9d5a0", 7, 26, x, eh, z); b.pyr("#f6d365", 10, 30, x, eh + 26, z); }
+      b.cyl("#e9d5a0", 24, 8, cx, eh + hgt - 2, cz); b.dome("#f6d365", 25, cx, eh + hgt + 6, cz, 1.1); b.cyl("#f6d365", 1, 12, cx, eh + hgt + 6 + 27, cz); b.ball("#d33", 2.4, cx, eh + hgt + 6 + 40, cz);
+    }
+    const mat = MAT.clone(); mat.transparent = true; mat.side = THREE.DoubleSide; const gm = MATG.clone(); gm.side = THREE.DoubleSide;
+    const rm = b.mesh(mat, false); rm.castShadow = false; worldG.add(rm); roofMats = [mat]; 
+    if (gl.i.length) { const gmm = gl.mesh(gm, false); worldG.add(gmm); roofMats.push(gm); }
+  }
+  function buildPavilionRoof() {
+    const x0 = PAV.x0 - 10, x1 = PAV.x1 + 10, z0 = PAV.y0 - 10, z1 = PAV.y1 + 10, cx = (x0 + x1) / 2, cz = (z0 + z1) / 2, eh = 46, yR = eh + 24, ins = 46;
+    const b = new Bld([cx, eh - 4, cz]), A = [x0, eh, z0], B = [x1, eh, z0], Cc = [x1, eh, z1], D = [x0, eh, z1], R0 = [x0 + ins, yR, cz], R1 = [x1 - ins, yR, cz];
+    b.quad("#8e1f1a", A, B, R1, R0); b.quad("#c4413a", D, Cc, R1, R0); b.tri("#a02a24", A, D, R0); b.tri("#b3322a", B, Cc, R1);
+    b.box("#f6d365", x1 - x0 - 2 * ins + 4, 2.2, 2.2, cx, yR - 1, cz); b.ball("#f6d365", 2.6, x0 + ins, yR, cz); b.ball("#f6d365", 2.6, x1 - ins, yR, cz);
+    for (const zz of [z0, z1]) b.box("#f6d365", x1 - x0, 1.8, 1.8, cx, eh - 1, zz); for (const xx of [x0, x1]) b.box("#f6d365", 1.8, 1.8, z1 - z0, xx, eh - 1, cz);
+    for (const [x, z] of [[x0, z0], [x1, z0], [x0, z1], [x1, z1]]) b.cone("#f6d365", 2.6, 8, x, eh, z, 0, 0, 0);
+    const mat = MAT.clone(); mat.transparent = true; mat.side = THREE.DoubleSide; const rm = b.mesh(mat, false); rm.castShadow = false; worldG.add(rm); pavMats = mat;
+  }
+  function syncPlots(G) {
+    for (const pn of plotNodes) {
+      const pl = pn.pl, s = pl.unlocked ? G.plots[pl.i] : null, Pl = s && PLANT_BY[s.p], sig = !pl.unlocked ? "L" : s ? s.p + ":" + s.w : "E";
+      if (sig === pn.sig) continue; pn.sig = sig;
+      for (let k = pn.g.children.length - 1; k >= 0; k--) { const ch = pn.g.children[k]; if (ch.geometry && ch.material === MAT) { pn.g.remove(ch); ch.geometry.dispose(); } }
+      const sb = new Bld(); if (!pl.unlocked) { sb.box("#6f8a5e", 34, 2.5, 28, 0, 0, 0); } else { const wet = s ? Math.min(1, s.w / Pl.need) > 0.05 : false; sb.box("#4a3320", 36, 3, 30, 0, 0, 0); sb.box(wet ? "#5a3e26" : "#7a5a36", 32, 3.6, 26, 0, 0, 0); for (let k = 0; k < 4; k++) sb.box(wet ? "#4a3220" : "#6b4a2a", 28, 0.5, 1.6, 0, 3.4, -9 + k * 6); }
+      pn.g.add(sb.mesh());
+      if (Pl) { const pm = plantMesh(Pl, stageOf(s, Pl)); pm.position.y = 3; pn.g.add(pm); }
+    }
   }
 
   function rebuild() {
     const T = o.theme(), key = keyOf(T); if (M && key === mapKey) return;
-    const first = !M; mapKey = key; tier = T.tier; M = buildMap(tier, o.cars ? o.cars() : [], decoN());
-    groundCv = document.createElement("canvas"); groundCv.width = WW * 2; groundCv.height = WH * 2; paintGround(T);
-    wallCol = { sides: [0.78, 0.86, 0.95, 1.05].map(f => shade(vivid(T.wall), f)), top: shade(vivid(T.wall), 1.18) };
+    const first = !M; mapKey = key; M = buildMap(T.tier, o.cars ? o.cars() : [], decoN());
     if (first || M.blocked(pos.x, pos.y)) pos = { x: M.spawn.x, y: M.spawn.y };
-    path = []; sitting = null; pendingSit = null; near = null;
+    path = []; sitting = null; pendingSit = null; near = null; o.tagsEl.innerHTML = "";
+    buildScene(T);
   }
-
-  /* 把學習分類放進場景物品 */
   function assign() {
     const cats = o.cats(); map = {}; const used = new Set(), avail = M.objs.filter(b => b.slot);
     cats.forEach(cat => { if (cat.spot && avail.some(b => b.key === cat.spot) && !map[cat.spot]) { map[cat.spot] = cat; used.add(cat.id); } });
@@ -443,246 +760,119 @@ export function createWorld(o) {
     o.tagsEl.innerHTML = ""; chips = [];
     M.objs.forEach(b => {
       let txt = null, cls = "obj";
-      if (b.tip) { txt = b.tip; cls = "tip"; }
-      else if (b.slot || b.link || b.mail || b.garage) { const i = info(b); if (i) txt = (i.lock ? "🔒 " : "") + i.name; }
-      if (!txt) return;
-      const el = document.createElement("span"); el.className = "g-tag " + cls; el.textContent = txt; o.tagsEl.appendChild(el); chips.push({ ob: b, el, arrow: cls === "obj" });
+      if (b.tip) { txt = b.tip; cls = "tip"; } else if (b.slot || b.link || b.mail || b.garage) { const i = info(b); if (i) txt = (i.lock ? "🔒 " : "") + i.name; }
+      if (!txt) return; const el = document.createElement("span"); el.className = "g-tag " + cls; el.textContent = txt; o.tagsEl.appendChild(el); chips.push({ ob: b, el });
     });
   }
   function prompt() {
     const p = o.promptEl, i = near && info(near);
     if (!i) { p.classList.add("hidden"); p.innerHTML = ""; return; }
     p.innerHTML = `<span>${i.lock ? "🔒 " : ""}${o.esc(i.name)}</span><div class="g-acts">${i.acts.map((a, k) => `<button type="button" class="btn btn-primary btn-small" data-k="${k}">${o.esc(a.label)}</button>`).join("")}</div>`;
-    p.classList.remove("hidden");
-    p.querySelectorAll("button").forEach(b => b.onclick = () => i.acts[Number(b.dataset.k)].fn());
+    p.classList.remove("hidden"); p.querySelectorAll("button").forEach(b => b.onclick = () => i.acts[Number(b.dataset.k)].fn());
   }
 
-  /* 操作：單指點一下＝走過去；單指拖曳＝左右旋轉／上下俯仰；雙指／滾輪＝縮放 */
+  /* 操作：單指點一下＝走過去／互動；單指拖曳＝左右旋轉、上下俯仰；雙指／滾輪＝縮放 */
   c.style.touchAction = "none";
   c.addEventListener("pointerdown", e => {
-    ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
-    try { c.setPointerCapture(e.pointerId); } catch (_) { /* 忽略 */ }
+    ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY }); try { c.setPointerCapture(e.pointerId); } catch (_) { /* 忽略 */ }
     if (ptrs.size === 2) { const [a, b] = [...ptrs.values()]; pinch = { d: Math.hypot(a.x - b.x, a.y - b.y) || 1, z: Zt }; drag = null; }
-    else if (ptrs.size === 1) drag = { x: e.clientX, y: e.clientY, a: angT, k: Kt, moved: false };
+    else if (ptrs.size === 1) drag = { x: e.clientX, y: e.clientY, a: angT, k: pitT, moved: false };
   }, sig);
   c.addEventListener("pointermove", e => {
-    if (!ptrs.has(e.pointerId)) return;
-    ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (!ptrs.has(e.pointerId)) return; ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (ptrs.size >= 2 && pinch) { const [a, b] = [...ptrs.values()]; Zt = clamp(pinch.z * (Math.hypot(a.x - b.x, a.y - b.y) || 1) / pinch.d, ZMIN, ZMAX); return; }
-    if (!drag) return;
-    const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+    if (!drag) return; const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
     if (Math.hypot(dx, dy) > 6) drag.moved = true;
-    if (drag.moved) { angT = drag.a - dx * 0.012; Kt = clamp(drag.k + dy * 0.004, KMIN, KMAX); }
+    if (drag.moved) { angT = drag.a - dx * 0.012; pitT = clamp(drag.k + dy * 0.006, PMIN, PMAX); }
   }, sig);
-  const release = e => {
-    const had = ptrs.delete(e.pointerId), d = drag;
-    if (ptrs.size < 2) pinch = null;
-    if (ptrs.size === 0) { drag = null; if (d && !d.moved && had && e.type === "pointerup") tap(e); }
-  };
-  c.addEventListener("pointerup", release, sig);
-  c.addEventListener("pointercancel", release, sig);
+  const release = e => { const had = ptrs.delete(e.pointerId), d = drag; if (ptrs.size < 2) pinch = null; if (ptrs.size === 0) { drag = null; if (d && !d.moved && had && e.type === "pointerup") tap(e); } };
+  c.addEventListener("pointerup", release, sig); c.addEventListener("pointercancel", release, sig);
   c.addEventListener("wheel", e => { e.preventDefault(); Zt = clamp(Zt * Math.exp(-e.deltaY * 0.0012), ZMIN, ZMAX); }, { passive: false, signal: ac.signal });
-
   function activate(b) {
     if (near === b && !path.length) { const i = info(b); if (i) i.acts[0].fn(); return; }
-    walkTo(b.sx, b.sy);
-    if (b.seat) pendingSit = b;
+    walkTo(b.sx, b.sy); if (b.seat) pendingSit = b;
   }
   function tap(e) {
-    const r = c.getBoundingClientRect(), x = (e.clientX - r.left) / r.width * W, y = (e.clientY - r.top) / r.height * H;
-    const G = o.garden();
-    let pick = null, pd = 1e9;
-    for (const b of M.inter) {
-      if (b.inside && roofH > 0.55) continue;
-      if (!b.plot && !b.seat && !info(b)) continue;
-      const [sx, sy] = P(b.fx, b.fy);
-      let bw = b.w * Z, bh = b.h * SH, by = sy;
-      if (b.plot) { const s = G.plots[b.i]; if (!s) continue; bw = 28 * Z; bh = plantH(PLANT_BY[s.p], stageOf(s, PLANT_BY[s.p])) * SH; by = sy + 6 * K * Z; }
-      if (x >= sx - bw / 2 - 3 && x <= sx + bw / 2 + 3 && y >= by - bh - 3 && y <= by + 4) { const d = Math.hypot(x - sx, y - by + bh / 2); if (d < pd) { pd = d; pick = b; } }
+    const r = c.getBoundingClientRect(); ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1); ray.setFromCamera(ndc, cam);
+    const hits = ray.intersectObjects(pickables, true);
+    for (const h of hits) {
+      let n = h.object; while (n && !n.userData.ob) n = n.parent; const b = n && n.userData.ob; if (!b) continue;
+      if (b.inside && roofO > 0.55) continue; if (!b.plot && !b.seat && !info(b)) continue;
+      activate(b); return;
     }
-    if (pick) { activate(pick); return; }
-    const rx = (x - CX) / Z, ry = (y - CY) / (K * Z), wx = pos.x + rx * cs - ry * sn, wy = pos.y + rx * sn + ry * cs;
-    const pl = M.plots.find(p => p.unlocked && Math.abs(wx - p.fx) <= 18 && Math.abs(wy - p.fy) <= 16);
-    if (pl) { activate(pl); return; }
-    walkTo(wx, wy);
+    if (ray.ray.intersectPlane(gPlane, hitV)) {
+      const pl = M.plots.find(p => p.unlocked && Math.abs(hitV.x - p.fx) <= 18 && Math.abs(hitV.z - p.fy) <= 16);
+      if (pl) { activate(pl); return; } walkTo(hitV.x, hitV.z);
+    }
   }
   const root = o.rootEl || c.parentElement;
   root.querySelectorAll("[data-rot]").forEach(b => b.onclick = () => { angT += Number(b.dataset.rot) * Math.PI / 6; });
-  root.querySelectorAll("[data-tilt]").forEach(b => b.onclick = () => { Kt = clamp(Kt + Number(b.dataset.tilt) * 0.14, KMIN, KMAX); });
+  root.querySelectorAll("[data-tilt]").forEach(b => b.onclick = () => { pitT = clamp(pitT + Number(b.dataset.tilt) * 0.14, PMIN, PMAX); });
   root.querySelectorAll("[data-zoom]").forEach(b => b.onclick = () => { Zt = clamp(Zt * (Number(b.dataset.zoom) > 0 ? 1.25 : 0.8), ZMIN, ZMAX); });
   const compass = root.querySelector("#gCompass");
-  if (compass) compass.onclick = () => { angT = Math.round(angT / (2 * Math.PI)) * 2 * Math.PI; Kt = K0; Zt = 1; };   // 回到預設視角
-
-  /* 房子屋頂：依等級換造型（人在屋裡時變透明） */
-  function houseRoof() {
-    const m = M, rf = ROOF[m.tier], ov = 5 + m.tier, x0 = m.hx - ov, x1 = m.hx + m.hw + ov, y0 = m.hy - ov, y1 = m.hy + m.hh + ov, cy = (y0 + y1) / 2, eh = m.wallH;
-    const Lf = (x, y, h) => { const p = P(x, y); return [p[0], p[1] - h * SH, p[2]]; };
-    const E = [Lf(x0, y0, eh), Lf(x1, y0, eh), Lf(x1, y1, eh), Lf(x0, y1, eh)];
-    const ins = rf.style === "gable" ? 0 : Math.min((y1 - y0) * 0.42, 70);
-    const r0 = Lf(x0 + ins, cy, eh + rf.h), r1 = Lf(x1 - ins, cy, eh + rf.h);
-    const faces = [[E[0], E[1], r1, r0], [E[2], E[3], r0, r1], [E[1], E[2], r1], [E[3], E[0], r0]].map(f => ({ f, d: f.reduce((s, p) => s + p[2], 0) / f.length })).sort((a, b) => a.d - b.d);
-    return { rf, x0, x1, y0, y1, cy, eh, E, r0, r1, faces, top: Math.max(...E.map(p => p[2])) };
-  }
-  function drawHouseRoof(hr, alpha, T) {
-    const rf = hr.rf, m = M, cx = (hr.x0 + hr.x1) / 2, cy = hr.cy;
-    g.globalAlpha = alpha;
-    if (rf.style === "flat") {
-      prism(hr.x0, hr.y0, hr.x1, hr.y1, hr.eh, hr.eh + rf.h, rf.col);                                       // 屋頂板
-      prism(hr.x0 + 30, hr.y0 + 26, hr.x1 - 30, hr.y1 - 26, hr.eh + rf.h, hr.eh + rf.h + 16, "#8fd8f5");   // 二樓玻璃屋
-      prism(hr.x0 + 27, hr.y0 + 23, hr.x1 - 27, hr.y1 - 23, hr.eh + rf.h + 16, hr.eh + rf.h + 19, "#dfe6ee");
-    } else {
-      hr.faces.forEach((fc, k) => poly(fc.f.map(p => [p[0], p[1]]), shade(vivid(rf.col), [0.78, 0.9, 1, 1.12][k])));
-      g.strokeStyle = shade(vivid(rf.col), 1.4); g.lineWidth = 1.5; g.beginPath(); hr.E.forEach((p, i) => i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1])); g.closePath(); g.stroke();
-      g.beginPath(); g.moveTo(hr.r0[0], hr.r0[1]); g.lineTo(hr.r1[0], hr.r1[1]); g.stroke();
-    }
-    if (rf.chim >= 1) prism(m.hx + m.hw * 0.7 - 4, cy - 10, m.hx + m.hw * 0.7 + 5, cy - 1, hr.eh + rf.h * 0.45, hr.eh + rf.h + 9, "#8a5a4a");
-    if (rf.chim >= 2) prism(m.hx + m.hw * 0.28 - 4, cy + 2, m.hx + m.hw * 0.28 + 5, cy + 11, hr.eh + rf.h * 0.45, hr.eh + rf.h + 9, "#8a5a4a");
-    if (rf.tower) {   // 莊園塔樓
-      prism(cx - 16, cy - 16, cx + 16, cy + 16, hr.eh, hr.eh + rf.h + 22, T.wall);
-      pyramid(cx, cy, 21, hr.eh + rf.h + 22, hr.eh + rf.h + 52, "#2f7a68");
-      const ap = P(cx, cy); rect(g, "#f6d365", Math.round(ap[0]) - 1, Math.round(ap[1] - (hr.eh + rf.h + 52) * SH) - 6, 2, 6);
-    }
-    if (rf.palace) {  // 皇冠宮殿：四角金塔＋中央黃金圓頂
-      [[hr.x0 + 16, hr.y0 + 16], [hr.x1 - 16, hr.y0 + 16], [hr.x0 + 16, hr.y1 - 16], [hr.x1 - 16, hr.y1 - 16]]
-        .sort((a, b) => P(a[0], a[1])[2] - P(b[0], b[1])[2]).forEach(([x, y]) => pyramid(x, y, 9, hr.eh, hr.eh + 36, "#f6d365"));
-      const c0 = P(cx, cy), top = c0[1] - (hr.eh + rf.h) * SH, rx = 26 * Z, ry = 28 * SH;
-      g.fillStyle = "#f6d365"; g.beginPath(); g.ellipse(c0[0], top, rx, ry, 0, Math.PI, 0); g.closePath(); g.fill();
-      g.fillStyle = "#fff3b0"; g.beginPath(); g.ellipse(c0[0] - rx * 0.28, top - ry * 0.3, rx * 0.2, ry * 0.4, 0, 0, Math.PI * 2); g.fill();
-      rect(g, "#c9a45e", c0[0] - rx, top - 1, Math.round(rx * 2), 3);
-      rect(g, "#f6d365", c0[0] - 1, top - ry - 9, 2, 9); rect(g, "#d33", c0[0] - 2, top - ry - 11, 4, 3);
-    }
-    g.globalAlpha = 1;
-  }
-  // 宮廷會議室屋頂
-  function roofPolys() {
-    const x0 = PAV.x0 - 10, y0 = PAV.y0 - 10, x1 = PAV.x1 + 10, y1 = PAV.y1 + 10, cxm = (x0 + x1) / 2, cym = (y0 + y1) / 2, Eh = 40 * SH, Rh = 58 * SH;
-    const E = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]].map(([a, b]) => { const p = P(a, b); return [p[0], p[1] - Eh, p[2]]; });
-    const A = P(cxm - 44, cym), B = P(cxm + 44, cym), r0 = [A[0], A[1] - Rh, A[2]], r1 = [B[0], B[1] - Rh, B[2]];
-    const faces = [[E[0], E[1], r1, r0], [E[1], E[2], r1], [E[2], E[3], r0, r1], [E[3], E[0], r0]].map(f => ({ f, d: f.reduce((s, p) => s + p[2], 0) / f.length }));
-    faces.sort((p, q) => p.d - q.d);
-    return { E, r0, r1, faces, top: Math.max(...E.map(p => p[2])) };
-  }
-  function drawRoof(rp, alpha) {
-    g.globalAlpha = alpha;
-    rp.faces.forEach((fc, i) => poly(fc.f.map(p => [p[0], p[1]]), ["#8e1f1a", "#b3322a", "#a02a24", "#c4413a"][i % 4]));
-    g.strokeStyle = "#f6d365"; g.lineWidth = 1.5; g.beginPath(); rp.E.forEach((p, i) => i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1])); g.closePath(); g.stroke();
-    g.beginPath(); g.moveTo(rp.r0[0], rp.r0[1]); g.lineTo(rp.r1[0], rp.r1[1]); g.stroke();
-    rect(g, "#f6d365", (rp.r0[0] + rp.r1[0]) / 2 - 2, (rp.r0[1] + rp.r1[1]) / 2 - 6, 4, 6);
-    rp.E.forEach(p => { rect(g, "#f6d365", p[0] - 2, p[1] - 3, 4, 3); });
-    g.globalAlpha = 1;
-  }
-  // Q 版跳動小箭頭（金色圓角三角形）
-  const arrow = (x, y) => { g.beginPath(); g.moveTo(x - 4, y); g.lineTo(x + 4, y); g.lineTo(x, y + 5.5); g.closePath(); g.fillStyle = "#ffd24a"; g.fill(); g.lineJoin = "round"; g.lineWidth = 0.9; g.strokeStyle = "#a8801f"; g.stroke(); };
+  if (compass) compass.onclick = () => { angT = Math.round(angT / (2 * Math.PI)) * 2 * Math.PI; pitT = P0; Zt = 1; };
 
   function frame(now) {
     if (!c.offsetParent) { raf = 0; return; }
     raf = requestAnimationFrame(frame);
-    if (now - last < 33) return;
+    if (now - last < 22) return;
     const dt = Math.min(0.06, (now - last) / 1000); last = now;
     const t = Date.now() - T0, T = o.theme();
     if (keyOf(T) !== mapKey) { rebuild(); assign(); tags(); prompt(); }
-    ang += (angT - ang) * 0.3; Z += (Zt - Z) * 0.3; K += (Kt - K) * 0.3;
-    cs = Math.cos(ang); sn = Math.sin(ang); SH = Z * Math.max(0.3, Math.sqrt(1 - K * K) / 0.76);   // 物體高度隨俯仰角縮放
+    const w = c.clientWidth, h = c.clientHeight; if (w && h && (w !== cw || h !== ch)) { cw = w; ch = h; renderer.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix(); }
+    ang += (angT - ang) * 0.25; Z += (Zt - Z) * 0.25; pit += (pitT - pit) * 0.25;
+    // 走路
     let moving = false;
     if (path.length) {
       const p = path[0], dx = p.x - pos.x, dy = p.y - pos.y, d = Math.hypot(dx, dy), step = SPEED * dt; moving = true;
-      const vsx = dx * cs + dy * sn; if (Math.abs(vsx) > 0.25 * d) face = vsx < 0 ? -1 : 1;
+      if (d > 0.01) yaw = Math.atan2(dx, dy);
       if (d <= step) { pos.x = p.x; pos.y = p.y; path.shift(); } else { pos.x += dx / d * step; pos.y += dy / d * step; }
     }
-    if (!moving && pendingSit) {
-      const s = pendingSit; pendingSit = null;
-      if (Math.hypot(pos.x - s.sx, pos.y - s.sy) < 12) { sitting = s; pos.x = s.sx; pos.y = s.sy; near = s; prompt(); }
-    }
+    if (!moving && pendingSit) { const s = pendingSit; pendingSit = null; if (Math.hypot(pos.x - s.sx, pos.y - s.sy) < 12) { sitting = s; pos.x = s.sx; pos.y = s.sy; yaw = s.seat >= 5 ? Math.PI : 0; near = s; prompt(); } }
     let n = null;
-    if (sitting) n = sitting;
-    else if (!moving) { let bd = 14; for (const b of M.inter) { const d = Math.hypot(pos.x - b.sx, pos.y - b.sy); if (d < bd && (b.plot || b.seat || info(b))) { bd = d; n = b; } } }
+    if (sitting) n = sitting; else if (!moving) { let bd = 14; for (const b of M.inter) { const d = Math.hypot(pos.x - b.sx, pos.y - b.sy); if (d < bd && (b.plot || b.seat || info(b))) { bd = d; n = b; } } }
     if (n !== near) { near = n; prompt(); }
     const an = M.areaAt(pos.x, pos.y); if (an !== areaName) { areaName = an; o.whereEl.textContent = "📍 " + an; }
-
-    // 地面
-    g.setTransform(S, 0, 0, S, 0, 0); g.fillStyle = "#5cb85a"; g.fillRect(0, 0, W, H);
-    g.setTransform(S * Z * cs, -S * Z * K * sn, S * Z * sn, S * Z * K * cs, S * (CX - Z * (cs * pos.x + sn * pos.y)), S * (CY + Z * K * (sn * pos.x - cs * pos.y)));
-    g.drawImage(groundCv, 0, 0, WW, WH);
-    if (M.pool) {
-      const p = M.pool, pw = p.x1 - p.x0, ph = p.y1 - p.y0;
-      g.fillStyle = "#3fb6e0"; g.fillRect(p.x0, p.y0, pw, ph); g.fillStyle = "#7fdcff";
-      for (let k = 0; k < 7; k++) g.fillRect(p.x0 + ((k * 23 + t / 60) % (pw - 14)), p.y0 + 6 + k * (ph - 12) / 7, 14, 2);
-    }
-    const G = o.garden();
-    for (const pl of M.plots) {
-      const s = pl.unlocked ? G.plots[pl.i] : null;
-      if (!pl.unlocked) { g.fillStyle = "#6f8a5e"; g.fillRect(pl.fx - 17, pl.fy - 14, 34, 28); g.fillStyle = "#5f7a50"; g.fillRect(pl.fx - 15, pl.fy - 12, 30, 24); continue; }
-      const wet = s ? Math.min(1, s.w / PLANT_BY[s.p].need) : 0;
-      g.fillStyle = "#4a3320"; g.fillRect(pl.fx - 18, pl.fy - 15, 36, 30);
-      g.fillStyle = wet > 0.05 ? "#5a3e26" : "#7a5a36"; g.fillRect(pl.fx - 16, pl.fy - 13, 32, 26);
-      g.fillStyle = wet > 0.05 ? "#4a3220" : "#6b4a2a"; for (let k = 0; k < 4; k++) g.fillRect(pl.fx - 14, pl.fy - 10 + k * 6, 28, 2);
-    }
-    g.setTransform(S, 0, 0, S, 0, 0);
-
-    // 牆、物品、植物、角色、屋頂：依「離鏡頭遠近」由遠到近畫
-    const items = [];
-    for (const w of M.walls) {
-      const [sx, sy, d] = P(w.cx, w.cy); if (sx < -120 || sx > W + 120 || sy < -80 || sy > H + 140) continue;
-      items.push({ d, f: () => {
-        const pts = [[w.x0, w.y0], [w.x1, w.y0], [w.x1, w.y1], [w.x0, w.y1]].map(p => P(p[0], p[1])), wh = w.h * SH;
-        const edges = [0, 1, 2, 3].map(i => ({ i, a: pts[i], b: pts[(i + 1) % 4], d: pts[i][2] + pts[(i + 1) % 4][2] })).sort((p, q) => p.d - q.d);
-        edges.forEach((e, k) => {
-          poly([[e.a[0], e.a[1]], [e.b[0], e.b[1]], [e.b[0], e.b[1] - wh], [e.a[0], e.a[1] - wh]], w.fence ? FSIDE[k] : wallCol.sides[k]);
-          if (w.win && k >= 2 && (w.horiz ? (e.i === 0 || e.i === 2) : (e.i === 1 || e.i === 3))) {   // 窗戶
-            const ax = e.a[0] + (e.b[0] - e.a[0]) * 0.3, ay = e.a[1] + (e.b[1] - e.a[1]) * 0.3, bx = e.a[0] + (e.b[0] - e.a[0]) * 0.7, by = e.a[1] + (e.b[1] - e.a[1]) * 0.7;
-            poly([[ax, ay - wh * 0.4], [bx, by - wh * 0.4], [bx, by - wh * 0.8], [ax, ay - wh * 0.8]], "#bfe6fb");
-          }
-        });
-        poly(pts.map(p => [p[0], p[1] - wh]), w.fence ? "#c9a066" : wallCol.top);
-      } });
-    }
-    for (const b of M.objs) {
-      if (b.inside && roofH > 0.55) continue;        // 屋頂蓋住時，屋內物品不畫
-      const [sx, sy, d] = P(b.fx, b.fy); if (sx < -120 || sx > W + 120 || sy < -10 || sy - b.h * SH > H) continue;
-      items.push({ d, f: () => { g.fillStyle = "rgba(30,70,30,.2)"; g.beginPath(); g.ellipse(sx, sy, Math.max(4, b.w * Z * 0.42), 3 * Z * K, 0, 0, 6.2832); g.fill(); g.save(); g.translate(Math.round(sx), Math.round(sy)); g.scale(Z, SH); g.translate(-Math.round(b.w / 2), -b.h); b.art.draw(g, t, T); g.restore(); } });
-    }
-    const mature = [];
-    for (const pl of M.plots) {
-      if (!pl.unlocked) continue; const s = G.plots[pl.i]; if (!s) continue;
-      const Pl = PLANT_BY[s.p], st = stageOf(s, Pl), [sx, sy, d] = P(pl.fx, pl.fy + 6); if (sx < -60 || sx > W + 60 || sy < 0 || sy - 46 * SH > H) continue;
-      if (st === 4) mature.push({ sx, sy, h: plantH(Pl, 4) * SH });
-      items.push({ d, f: () => { g.save(); g.translate(Math.round(sx), Math.round(sy)); g.scale(Z, SH); g.translate(-16, -46); drawPlant(g, Pl, st, t); g.restore(); } });
-    }
-    const L = o.look();
-    items.push({ d: 0.01, f: () => { g.save(); g.translate(Math.round(CX), Math.round(CY)); g.scale(Z, SH); drawChar(g, 0, 0, L, t, moving, face, !!sitting); g.restore(); } });
-    const inPav = pos.x > PAV.x0 - 12 && pos.x < PAV.x1 + 12 && pos.y > PAV.y0 - 12 && pos.y < PAV.y1 + 12;
-    roofA += ((inPav ? 0.2 : 0.93) - roofA) * 0.18;
-    const rp = roofPolys();
-    items.push({ d: rp.top + 0.5, f: () => drawRoof(rp, roofA) });
+    // 貓咪（造型改變時重建）
+    const L = o.look(), l2 = L.fur ? L : { ...L, fur: { color: L.skin.color } }, lk = [l2.skin.id, l2.fur?.id, l2.hair?.id, l2.outfit.id, l2.acc?.id].join("|");
+    if (lk !== rigKey) { if (rig) { scene.remove(rig.root); free3(rig.root); } rig = buildCat(l2); rigKey = lk; scene.add(rig.root); }
+    rig.update(t, moving, !!sitting); rig.root.position.set(pos.x, 0, pos.y);
+    let dy = yaw - rig.root.rotation.y; while (dy > Math.PI) dy -= 2 * Math.PI; while (dy < -Math.PI) dy += 2 * Math.PI; rig.root.rotation.y += dy * 0.25;
+    // 花圃、動畫
+    syncPlots(o.garden()); anims.forEach(f => f(t)); if (poolTex) { poolTex.offset.x = (t / 4000) % 1; poolTex.offset.y = (t / 6000) % 1; }
+    // 屋頂淡入淡出
     const inHouse = pos.x > M.hx - 6 && pos.x < M.hx + M.hw + 6 && pos.y > M.hy - 6 && pos.y < M.hy + M.hh + 4;
-    roofH += ((inHouse ? 0.12 : 1) - roofH) * 0.2;
-    const hr = houseRoof();
-    items.push({ d: hr.top + 0.5, f: () => drawHouseRoof(hr, roofH, T) });
-    items.sort((a, b) => a.d - b.d).forEach(it => it.f());
-
-    // 成熟的植物：閃光 + 跳動箭頭
-    const bn = Math.round(Math.sin(t / 250) * 1.5);
-    for (const m of mature) {
-      const top = m.sy - m.h; disc(g, "#fff3b0", m.sx - 8 + (Math.floor(t / 200) % 3) * 6, top + 6 + (Math.floor(t / 300) % 4) * 3, 1);
-      arrow(Math.round(m.sx), Math.round(top - 8 + bn));
+    roofO += ((inHouse ? 0.1 : 1) - roofO) * 0.2; roofMats.forEach((m, i) => { m.opacity = (i ? 0.42 : 1) * roofO; m.visible = roofO > 0.03; });
+    const inPav = pos.x > PAV.x0 - 12 && pos.x < PAV.x1 + 12 && pos.y > PAV.y0 - 12 && pos.y < PAV.y1 + 12;
+    pavO += ((inPav ? 0.18 : 0.95) - pavO) * 0.18; pavMats.opacity = pavO;
+    // 相機（繞著角色轉；角色略偏畫面下方）
+    const D = 300 / Z, cp = Math.cos(pit), sp = Math.sin(pit);
+    cam.position.set(pos.x + Math.sin(ang) * cp * D, 14 + sp * D, pos.y + Math.cos(ang) * cp * D);
+    cam.lookAt(pos.x - Math.sin(ang) * 24, 10, pos.y - Math.cos(ang) * 24);
+    sun.position.set(pos.x + 90, 190, pos.y + 70); sun.target.position.set(pos.x, 0, pos.y); sun.target.updateMatrixWorld();
+    // 箭頭與標籤
+    const bn = Math.sin(t / 250) * 1.6; cam.updateMatrixWorld();
+    for (const { b, m } of markers) {
+      let show = false, top = b.h || 30;
+      if (b.plot) { const s = o.garden().plots[b.i], Pl = s && PLANT_BY[s.p]; show = !!(Pl && s.w >= Pl.need); if (Pl) top = plantH(Pl, 4) + 3; }
+      else show = !!info(b) && !(b.inside && roofO > 0.55);
+      m.visible = show; if (show) m.position.set(b.fx, top + 8 + bn, b.fy);
     }
-    // 可進入物品：跳動箭頭 + 名稱標籤
-    for (const { ob, el, arrow: hasArrow } of chips) {
-      const [sx, sy] = P(ob.fx, ob.fy), top = sy - ob.h * SH, vis = sx > -10 && sx < W + 10 && top > 10 && sy < H + 30 && !(ob.inside && roofH > 0.55);
-      el.style.display = vis ? "" : "none"; if (!vis) continue;
-      el.style.left = (sx / W * 100) + "%"; el.style.top = ((top - 11) / H * 100) + "%";
-      if (!hasArrow) continue;
-      arrow(Math.round(sx), Math.round(top - 8 + bn));
+    for (const { ob, el } of chips) {
+      pv3.set(ob.fx, ob.h + 16, ob.fy).project(cam);
+      const vis = pv3.z < 1 && Math.abs(pv3.x) < 1.05 && Math.abs(pv3.y) < 1.05 && !(ob.inside && roofO > 0.55);
+      el.style.display = vis ? "" : "none"; if (!vis) continue; el.style.left = ((pv3.x * 0.5 + 0.5) * 100) + "%"; el.style.top = ((-pv3.y * 0.5 + 0.5) * 100) + "%";
     }
-    if (compass) compass.firstElementChild.style.transform = `rotate(${-ang}rad)`;
+    if (compass) compass.firstElementChild.style.transform = `rotate(${ang}rad)`;
+    renderer.render(scene, cam);
   }
 
   rebuild(); assign(); tags(); prompt();
   return {
     start() { if (!raf) { last = 0; raf = requestAnimationFrame(frame); } },
     stop() { cancelAnimationFrame(raf); raf = 0; },
-    destroy() { cancelAnimationFrame(raf); raf = 0; ac.abort(); },
-    refresh() { rebuild(); assign(); tags(); prompt(); },   // 分類、權限、花園狀態、獎銜、車子變動後重新整理
+    destroy() { cancelAnimationFrame(raf); raf = 0; ac.abort(); if (worldG) dispose(worldG); renderer.dispose(); },
+    refresh() { rebuild(); assign(); tags(); prompt(); },
     goto(name) { const s = M.spots[name]; if (s) walkTo(s.x, s.y); }
   };
 }

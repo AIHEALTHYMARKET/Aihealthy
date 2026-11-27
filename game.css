@@ -1,8 +1,8 @@
-/* ═════════ 家園遊戲（直式、可 360° 旋轉）═════════ */
+/* ═════════ 家園遊戲（直式、可旋轉／俯仰／縮放）═════════ */
 .game-wrap{display:grid;grid-template-columns:minmax(0,400px) minmax(0,1fr);gap:16px;align-items:start}
 .game-stage{position:relative;background:#101827;border-radius:18px;padding:10px;box-shadow:var(--shadow);border:1px solid #ffffff14;overflow:hidden}
 .g-view{position:relative;overflow:hidden;border-radius:10px;background:#0b1220;width:min(100%,calc(68dvh*.6));margin:0 auto}
-#gCanvas{width:100%;aspect-ratio:144/240;display:block;image-rendering:pixelated;image-rendering:crisp-edges;cursor:pointer;touch-action:pan-y;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+#gCanvas{width:100%;aspect-ratio:144/240;display:block;image-rendering:pixelated;image-rendering:crisp-edges;cursor:pointer;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
 .g-tags{position:absolute;inset:0;pointer-events:none;overflow:hidden}
 .g-tag{position:absolute;transform:translate(-50%,-100%);white-space:nowrap;font-size:11px;font-weight:800;padding:3px 7px;border-radius:20px;line-height:1.2;max-width:70%;overflow:hidden;text-overflow:ellipsis}
 .g-tag.obj{background:#f6d365;color:#172235;box-shadow:0 2px 6px #0006}
@@ -10,7 +10,9 @@
 .g-where{position:absolute;left:6px;top:6px;background:#000a;color:#fff;font-size:11px;font-weight:800;padding:4px 9px;border-radius:20px;pointer-events:none}
 .g-water{position:absolute;left:6px;top:32px;background:#000a;color:#bfe6fb;font-size:11px;font-weight:800;padding:4px 9px;border-radius:20px;pointer-events:none;max-width:70%}
 .g-rot{position:absolute;right:6px;top:6px;display:flex;gap:6px;align-items:center}
+.g-rot2{top:48px}
 .g-rot button{width:36px;height:36px;border-radius:50%;border:1px solid #ffffff44;background:#000a;color:#fff;font-size:18px;line-height:1;display:grid;place-items:center;padding:0}
+.g-rot2 button{font-size:14px;font-weight:800}
 .g-rot button i{font-style:normal;font-size:13px;color:#ff8a7a;display:block;transition:transform .08s linear}
 .g-goto{position:absolute;left:6px;right:6px;bottom:6px;display:flex;gap:6px;justify-content:center}
 .g-goto button{border:1px solid #ffffff44;background:#000a;color:#fff;border-radius:20px;padding:7px 11px;font-size:12px;font-weight:800;white-space:nowrap}
@@ -45,6 +47,7 @@
 .g-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
 .g-item{border:1px solid var(--line);background:var(--white);border-radius:12px;padding:8px 6px;display:grid;gap:3px;justify-items:center;color:var(--ink);text-align:center}
 .g-item canvas{width:80px;height:88px;image-rendering:pixelated;border-radius:8px}
+.g-item canvas.cv-car{width:96px;height:54px;background:#dfe7f1}
 .g-item b{font-size:12px}.g-item small{font-size:10px;color:#98a1af}
 .g-item.on{border-color:#c9a45e;box-shadow:0 0 0 2px #c9a45e55}
 .g-item.locked{opacity:.55}
@@ -66,4 +69,4 @@ html[data-theme="dark"] .g-tab,html[data-theme="dark"] .g-slot{background:#17223
 html[data-theme="dark"] .g-slot.active,html[data-theme="dark"] .g-rung.now{background:#2a2417;color:#e2c585;border-color:#44381f}
 html[data-theme="dark"] .g-task>span{background:#243249}
 @media(max-width:1050px){.game-wrap{grid-template-columns:1fr}.game-stage{max-width:420px;width:100%;margin:0 auto}}
-@media(max-width:760px){.g-grid{grid-template-columns:repeat(2,1fr)}.g-rank-sel{font-size:16px}.g-tag.obj,.g-tag.tip{font-size:12px}.g-rot button{width:40px;height:40px}.g-goto button{padding:9px 12px;font-size:13px}}
+@media(max-width:760px){.g-grid{grid-template-columns:repeat(2,1fr)}.g-rank-sel{font-size:16px}.g-tag.obj,.g-tag.tip{font-size:12px}.g-rot button{width:40px;height:40px}.g-rot2{top:52px}.g-goto button{padding:9px 12px;font-size:13px}}

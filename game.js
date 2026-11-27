@@ -1,5 +1,5 @@
 import { doc, getDoc, setDoc, addDoc, updateDoc, deleteDoc, collection, getDocs, query, where, serverTimestamp, increment, writeBatch } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
-import { createWorld, drawChar, drawPlant, PLANTS, PLANT_BY, SLOTS, PLOT_COUNT } from "./world.js";
+import { createWorld, drawChar, drawPlant, drawCarPreview, PLANTS, PLANT_BY, SLOTS, PLOT_COUNT, CARS, CAR_BY } from "./world.js";
 
 /* ═════════ 設定（可自行調整）═════════ */
 // 安麗獎銜：順序即等級（0＝尚未取得獎銜）。請依實際制度增減。
@@ -7,13 +7,13 @@ export const RANKS = ["新夥伴", "銀牌製作人", "銀牌", "紅寶石", "�
 // 每 2 個獎銜升一級房子（新夥伴 = 0）
 const sceneOf = r => r <= 0 ? 0 : Math.ceil(r / 2);
 const SCENES = [
-  { name: "溫馨小木屋", perks: "腳踏車・花圃 6 格", wall: "#9aa5b4", floor: "#8e6e4c", floor2: "#9c7a56", accent: "#e8c15a", desk: "#a8b0bd", deskD: "#8b94a3" },
-  { name: "舒適小屋", perks: "小客車・花圃 8 格", wall: "#e8dcc4", floor: "#9c7a56", floor2: "#8e6e4c", accent: "#c9a45e", desk: "#b98a5a", deskD: "#8f6a42" },
-  { name: "精緻住宅", perks: "房車・沙發地毯・路燈・花圃 10 格", wall: "#dfe7f1", floor: "#7a8aa3", floor2: "#6e7d95", accent: "#5aa0e0", desk: "#c79a68", deskD: "#9c7448" },
-  { name: "城市別墅", perks: "休旅車・客廳電視・噴泉・花圃 12 格", wall: "#c9b79a", floor: "#6b4a35", floor2: "#5f4230", accent: "#d9a441", desk: "#7a4e32", deskD: "#5a3822" },
-  { name: "泳池豪宅", perks: "跑車・游泳池・鋼琴・棕櫚樹・花圃 14 格", wall: "#7f93b3", floor: "#2f3b55", floor2: "#2a354d", accent: "#7fd3ff", desk: "#3a4560", deskD: "#2a3348" },
-  { name: "花園莊園", perks: "豪華房車・大泳池・躺椅・水族箱・三層噴泉・花圃 16 格", wall: "#cfe8e0", floor: "#7cae8f", floor2: "#6fa083", accent: "#f2d06b", desk: "#d8b98a", deskD: "#b3935f" },
-  { name: "皇冠宮殿", perks: "黃金超跑＋豪華房車・黃金雕像・花圃 18 格", wall: "#e9d5a0", floor: "#7a1f2f", floor2: "#6c1a29", accent: "#f6d365", desk: "#5c2a1e", deskD: "#3f1c13" }
+  { name: "溫馨小木屋", perks: "木板屋頂・1 個車位・花圃 6 格", wall: "#9aa5b4", floor: "#8e6e4c", floor2: "#9c7a56", accent: "#e8c15a", desk: "#a8b0bd", deskD: "#8b94a3" },
+  { name: "舒適小屋", perks: "紅瓦屋頂＋煙囪・花圃 8 格", wall: "#e8dcc4", floor: "#9c7a56", floor2: "#8e6e4c", accent: "#c9a45e", desk: "#b98a5a", deskD: "#8f6a42" },
+  { name: "精緻住宅", perks: "石板屋頂・沙發地毯・路燈・花圃 10 格", wall: "#dfe7f1", floor: "#7a8aa3", floor2: "#6e7d95", accent: "#5aa0e0", desk: "#c79a68", deskD: "#9c7448" },
+  { name: "城市別墅", perks: "雙煙囪磚紅屋頂・客廳電視・噴泉・第 2 個車位・花圃 12 格", wall: "#c9b79a", floor: "#6b4a35", floor2: "#5f4230", accent: "#d9a441", desk: "#7a4e32", deskD: "#5a3822" },
+  { name: "泳池豪宅", perks: "現代平頂雙層玻璃屋・游泳池・鋼琴・棕櫚樹・花圃 14 格", wall: "#7f93b3", floor: "#2f3b55", floor2: "#2a354d", accent: "#7fd3ff", desk: "#3a4560", deskD: "#2a3348" },
+  { name: "花園莊園", perks: "銅綠屋頂＋塔樓・大泳池・水族箱・三層噴泉・花圃 16 格", wall: "#cfe8e0", floor: "#7cae8f", floor2: "#6fa083", accent: "#f2d06b", desk: "#d8b98a", deskD: "#b3935f" },
+  { name: "皇冠宮殿", perks: "金頂紅瓦＋黃金圓頂與四角金塔・黃金雕像・花圃 18 格", wall: "#e9d5a0", floor: "#7a1f2f", floor2: "#6c1a29", accent: "#f6d365", desk: "#5c2a1e", deskD: "#3f1c13" }
 ];
 
 // 花園：水桶最多 50 滴，每 3 小時補滿（即每 3.6 分鐘 1 滴）
@@ -54,8 +54,8 @@ const secs = t => (t && typeof t.seconds === "number" ? t.seconds : 0);
 const sortKey = x => typeof x.order === "number" ? x.order : 1e12 + secs(x.createdAt);
 const defaults = () => ({
   coins: 0, totalEarned: 0, streak: 0, lastLogin: "", rankClaimed: 0,
-  owned: ITEMS.filter(i => i.price === 0 && !i.minRank).map(i => i.id),
-  equipped: { skin: "skin_1", hair: "hair_sb", outfit: "outfit_tee", accessory: "" },
+  owned: ITEMS.filter(i => i.price === 0 && !i.minRank).map(i => i.id).concat(CARS.filter(c => c.price === 0 && !c.minRank).map(c => c.id)),
+  equipped: { skin: "skin_1", hair: "hair_sb", outfit: "outfit_tee", accessory: "", cars: ["car_bike"] },
   lessonAwarded: {}, noteAwarded: {}, day: { d: "", lessons: 0, notes: 0, listenCoins: 0 },
   water: WATER_MAX, waterAt: 0, garden: {}
 });
@@ -66,6 +66,10 @@ const ensureDay = () => { if (state.day?.d !== today()) { state.day = { d: today
 // 分類是否可進入（規則與 app.js 相同：營養課程／需審核分類要先核准）
 const needsApproval = c => c.type === "nutrition" || !!c.requiresApproval;
 const allowed = c => admin || !needsApproval(c) || access[c.id] === "approved";
+
+// 車位：房子升到「城市別墅」（等級 3）起有 2 個車位
+const carCap = () => sceneOf(rank) >= 3 ? 2 : 1;
+const parkedIds = () => state ? (state.equipped.cars || []).filter(id => CAR_BY[id] && state.owned.includes(id)).slice(0, carCap()) : [];
 
 /* ═════════ 讀取／存檔 ═════════ */
 export async function load(u, isAdm) {
@@ -86,6 +90,7 @@ export async function load(u, isAdm) {
     lessonAwarded: sv.lessonAwarded || {}, noteAwarded: sv.noteAwarded || {}, day: sv.day || d.day,
     garden, water: typeof sv.water === "number" ? sv.water : WATER_MAX, waterAt: typeof sv.waterAt === "number" ? sv.waterAt : Date.now()
   };
+  state.equipped.cars = Array.isArray(state.equipped.cars) ? state.equipped.cars.filter(id => CAR_BY[id]) : ["car_bike"];
   rank = Math.max(0, Math.min(RANKS.length - 1, (r?.exists() ? r.data().rank : 0) | 0));
   rewards = rw ? rw.docs.map(x => ({ id: x.id, ...x.data() })).filter(x => x.active !== false).sort((a, b) => (a.cost || 0) - (b.cost || 0)) : [];
   myReqs = rq ? rq.docs.map(x => ({ id: x.id, ...x.data() })).sort((a, b) => secs(b.requestedAt) - secs(a.requestedAt)) : [];
@@ -175,7 +180,7 @@ function plantAt(i, id) {
   const P = PLANT_BY[id]; if (!P || state.garden[i] || i >= PLOT_COUNT[sceneOf(rank)]) return;
   if (P.minRank > rank) { toast(`需要達成「${RANKS[P.minRank]}」獎銜才能種${P.name}`); return; }
   state.garden[i] = { p: id, w: 0 }; dirty = true; schedule(); closeSheet();
-  toast(`已種下${P.name}，需要澆 ${P.need} 滴水`); world?.refresh();
+  toast(`已種下${P.name}幼苗，需要澆 ${P.need} 滴水`); world?.refresh();
 }
 function closeSheet() { const sh = $("gSheet"); if (sh) { sh.classList.add("hidden"); sh.innerHTML = ""; } }
 function openSheet(i) {
@@ -209,7 +214,7 @@ function popup(n) {
 // 直式舞台：由這裡建立畫面容器
 function ensureStage() {
   const st = document.querySelector("#view-game .game-stage"); if (!st || $("gTags")) return;
-  st.innerHTML = `<div class="g-view" id="gView"><canvas id="gCanvas" width="144" height="240"></canvas><div id="gTags" class="g-tags"></div><div id="gWhere" class="g-where"></div><div id="gWater" class="g-water"></div><div class="g-rot"><button type="button" data-rot="-1" aria-label="向左轉">⟲</button><button type="button" id="gCompass" aria-label="回到北方"><i>▲</i></button><button type="button" data-rot="1" aria-label="向右轉">⟳</button></div><div class="g-goto"><button type="button" data-go="house">🏠 房子</button><button type="button" data-go="garden">🌷 花園</button><button type="button" data-go="meeting">🏛 會議室</button></div><div id="gSheet" class="g-sheet hidden"></div></div><div id="gPrompt" class="g-prompt hidden"></div><p class="g-hint">點地面走路・點發亮的物品互動・左右拖曳畫面可 360° 旋轉視角</p><div class="game-rank"><div class="bar"><i id="gRankBar"></i></div><span id="gNext"></span></div>`;
+  st.innerHTML = `<div class="g-view" id="gView"><canvas id="gCanvas" width="144" height="240"></canvas><div id="gTags" class="g-tags"></div><div id="gWhere" class="g-where"></div><div id="gWater" class="g-water"></div><div class="g-rot"><button type="button" data-rot="-1" aria-label="向左轉">⟲</button><button type="button" id="gCompass" aria-label="回到預設視角"><i>▲</i></button><button type="button" data-rot="1" aria-label="向右轉">⟳</button></div><div class="g-rot g-rot2"><button type="button" data-tilt="-1" aria-label="降低視角（平視）">仰</button><button type="button" data-tilt="1" aria-label="提高視角（俯視）">俯</button><button type="button" data-zoom="-1" aria-label="縮小">－</button><button type="button" data-zoom="1" aria-label="放大">＋</button></div><div class="g-goto"><button type="button" data-go="house">🏠 房子</button><button type="button" data-go="garden">🌷 花園</button><button type="button" data-go="meeting">🏛 會議室</button></div><div id="gSheet" class="g-sheet hidden"></div></div><div id="gPrompt" class="g-prompt hidden"></div><p class="g-hint">點地面走路・點發亮的物品互動・單指拖曳可旋轉與俯仰・雙指縮放</p><div class="game-rank"><div class="bar"><i id="gRankBar"></i></div><span id="gNext"></span></div>`;
 }
 // 點物品上的「進入學習」：切到該專區並點開分類（沿用 app.js 原本的申請／進入流程）
 function openCat(id) {
@@ -219,6 +224,8 @@ function openCat(id) {
   card?.click();
 }
 const openView = v => document.querySelector(`.nav-item[data-view="${v}"]`)?.click();
+// 點停車位上的車：打開右側「車庫」分頁
+function openGarage() { tab = "car"; paintPanel(); $("gPanel")?.scrollIntoView({ behavior: "smooth", block: "start" }); }
 
 function startLoop() {
   const c = $("gCanvas"); if (!c || !state) return;
@@ -229,10 +236,11 @@ function startLoop() {
       theme: () => { const lv = sceneOf(rank); return { ...SCENES[lv], lv, tier: lv, rank }; },
       look: () => look(state.equipped),
       cats: () => cats,
+      cars: parkedIds,
       allowed,
       garden: gardenSnapshot,
       plant: openSheet, waterPlot, harvest,
-      openCat, openView
+      openCat, openView, openGarage
     });
     $("gView").querySelectorAll("[data-go]").forEach(b => b.onclick = () => { closeSheet(); world.goto(b.dataset.go); });
   }
@@ -246,10 +254,10 @@ export function render() {
 }
 function paintPanel() {
   const root = $("gPanel"); if (!root || !state) return;
-  const tabs = [["style", "造型商店"], ["reward", "獎勵兌換"], ["task", "任務與獎銜"]];
+  const tabs = [["style", "造型商店"], ["car", "車庫"], ["reward", "獎勵兌換"], ["task", "任務與獎銜"]];
   root.innerHTML = `<div class="g-tabs">${tabs.map(([k, n]) => `<button class="g-tab${tab === k ? " active" : ""}" data-gtab="${k}">${n}</button>`).join("")}</div><div id="gBody"></div>`;
   root.querySelectorAll("[data-gtab]").forEach(b => b.onclick = () => { tab = b.dataset.gtab; paintPanel(); });
-  if (tab === "style") paintStyle(); else if (tab === "reward") paintRewards(); else paintTasks();
+  if (tab === "style") paintStyle(); else if (tab === "car") paintCars(); else if (tab === "reward") paintRewards(); else paintTasks();
 }
 function paintStyle() {
   const slots = [["hair", "髮型"], ["outfit", "服裝"], ["accessory", "配飾"], ["skin", "膚色"]];
@@ -281,6 +289,33 @@ function pick(it) {
   state.coins -= it.price; pend.coins -= it.price; state.owned.push(it.id); eq[it.slot] = it.id; dirty = true; schedule();
   paintHud(); paintStyle(); toast("購買成功，已穿上！");
 }
+
+/* ═════════ 車庫：用 coin 買車，停進車位 ═════════ */
+function paintCars() {
+  const parked = parkedIds();
+  $("gBody").innerHTML = `<p class="form-hint">車子會停在房子右邊的停車位（目前 ${parked.length}/${carCap()} 個車位；房子升到「城市別墅」會多一個車位）。點已擁有的車可停放／收起，點場景裡的車也能回到這裡。</p><div class="g-grid">${CARS.map(c => {
+    const own = state.owned.includes(c.id), on = parked.includes(c.id), locked = !own && c.minRank > rank;
+    const sub = on ? "停放中" : own ? "已擁有" : locked ? "需「" + RANKS[c.minRank] + "」" : c.price + " coin";
+    return `<button class="g-item${on ? " on" : ""}${locked ? " locked" : ""}" data-car="${c.id}"><canvas class="cv-car" data-cv="${c.id}" width="64" height="36"></canvas><b>${esc(c.name)}</b><small>${esc(sub)}</small></button>`;
+  }).join("")}</div>`;
+  $("gBody").querySelectorAll("canvas[data-cv]").forEach(cv => { const g = cv.getContext("2d"); g.imageSmoothingEnabled = false; drawCarPreview(g, cv.dataset.cv, 64, 36, 0); });
+  $("gBody").querySelectorAll("[data-car]").forEach(b => b.onclick = () => pickCar(CAR_BY[b.dataset.car]));
+}
+function pickCar(c) {
+  if (!c) return;
+  const cap = carCap(), eq = state.equipped; let list = parkedIds();
+  if (!state.owned.includes(c.id)) {
+    if (c.minRank > rank) { toast(`需要達成「${RANKS[c.minRank]}」獎銜才能購買`); return; }
+    if (state.coins < c.price) { toast(`coin 不足，還差 ${c.price - state.coins}`); return; }
+    if (!confirm(`用 ${c.price} coin 購買「${c.name}」？`)) return;
+    state.coins -= c.price; pend.coins -= c.price; state.owned.push(c.id); paintHud(); toast("購買成功，已停進車位！");
+  } else if (list.includes(c.id)) {
+    eq.cars = list.filter(x => x !== c.id); dirty = true; schedule(); world?.refresh(); paintCars(); toast("已收起"); return;
+  }
+  list = list.concat(c.id); while (list.length > cap) list.shift();   // 車位滿了就換掉最早停的那台
+  eq.cars = list; dirty = true; schedule(); world?.refresh(); paintCars();
+}
+
 const STATUS = { fulfilled: "已兌換", rejected: "已退回（coin 已退還）", pending: "處理中" };
 
 /* ═════════ 獎勵兌換：兌換即扣 coin、自動發放（單一批次寫入，同成同敗）═════════ */

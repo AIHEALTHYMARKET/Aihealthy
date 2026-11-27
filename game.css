@@ -94,3 +94,6 @@ html[data-theme="dark"] .g-tab,html[data-theme="dark"] .g-slot{background:#17223
 html[data-theme="dark"] .g-slot.active,html[data-theme="dark"] .g-rung.now{background:#2a2417;color:#e2c585;border-color:#44381f}
 html[data-theme="dark"] .g-task>span{background:#243249}
 @media(max-width:760px){.g-rank-sel{font-size:16px}.g-tag.obj,.g-tag.tip{font-size:12px}.g-rot button{width:40px;height:40px}.g-menubtn{top:54px}.g-goto button{padding:9px 12px;font-size:13px}.g-prompt{bottom:52px}.g-toast{top:98px}.game-stage{padding:6px;border-radius:14px}}
+.g-tag.who{background:#101827d9;color:#fff;font-weight:700;font-size:10px;padding:2px 7px;border:1px solid #ffffff44}
+.g-tag.who.me{background:#ffd95a;color:#5a3a1a;border-color:#fff}
+@media(max-width:760px){.g-goto button{padding:8px;font-size:12px}}

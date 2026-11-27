@@ -221,14 +221,16 @@ service cloud.firestore {
     }
 
     // ───────── 住宅區：住戶與在線位置 ─────────
-    match /presence/{uid} {
+        match /presence/{uid} {
       allow read: if signedIn();
       allow create, update: if signedIn() && request.auth.uid == uid
-        && request.resource.data.keys().hasOnly(["name","tier","deco","look","x","y","tx","ty","yaw","mode","seat","t","joined"])
+        && request.resource.data.keys().hasOnly(["name","tier","deco","cars","cs","look","x","y","tx","ty","yaw","mode","seat","t","joined"])
         && request.resource.data.name is string && request.resource.data.name.size() <= 40
         && request.resource.data.tier is int && request.resource.data.tier >= 0
         && request.resource.data.tier <= (rankOf(uid) + 1) / 2
         && request.resource.data.deco is int && request.resource.data.deco >= 0 && request.resource.data.deco <= 6
+        && request.resource.data.cars is list && request.resource.data.cars.size() <= 2
+        && request.resource.data.cs is map
         && request.resource.data.look is map
         && request.resource.data.x is number && request.resource.data.y is number
         && request.resource.data.tx is number && request.resource.data.ty is number

@@ -51,7 +51,7 @@ service cloud.firestore {
 
     // 學員自己寫入遊戲存檔時：欄位限定、coin 不可為負、已領的晉升獎勵不能超過管理員設定的獎銜
     function validGameState(uid) {
-      return request.resource.data.keys().hasOnly(["coins", "totalEarned", "streak", "lastLogin", "rankClaimed", "owned", "equipped", "lessonAwarded", "noteAwarded", "day", "updatedAt", "water", "waterAt", "garden"])
+      return request.resource.data.keys().hasOnly(["coins", "totalEarned", "streak", "lastLogin", "rankClaimed", "owned", "equipped", "lessonAwarded", "noteAwarded", "day", "updatedAt", "water", "waterAt", "garden", "deco", "decoUsed"])
         && request.resource.data.coins is number
         && request.resource.data.coins >= 0
         && request.resource.data.get('rankClaimed', 0) <= rankOf(uid)
@@ -60,7 +60,12 @@ service cloud.firestore {
         && request.resource.data.get('water', 0) >= 0
         && request.resource.data.get('water', 0) <= 50
         && request.resource.data.get('waterAt', 0) is number
-        && request.resource.data.get('garden', {}) is map;
+        && request.resource.data.get('garden', {}) is map
+        // 房子外觀裝潢：等級 0～6、已用過的廣告檔案紀錄必須是 map
+        && request.resource.data.get('deco', 0) is int
+        && request.resource.data.get('deco', 0) >= 0
+        && request.resource.data.get('deco', 0) <= 6
+        && request.resource.data.get('decoUsed', {}) is map;
     }
 
     // ───────── 會員資料 ─────────
@@ -114,6 +119,7 @@ service cloud.firestore {
     }
 
     // ───────── 分類 ─────────
+    // 管理員可寫入任何欄位（包含 spot 場景位置、decoAds 裝潢廣告分類）
     match /categories/{categoryId} {
       // 登入者可看到分類名稱與簡介；真正的課程內容由 lessons 規則把關
       allow read: if signedIn();

@@ -1,5 +1,6 @@
-import { doc, getDoc, setDoc, addDoc, updateDoc, deleteDoc, collection, getDocs, query, where, serverTimestamp, increment, writeBatch } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
+import { doc, getDoc, setDoc, addDoc, updateDoc, deleteDoc, collection, getDocs, query, where, serverTimestamp, increment, onSnapshot,writeBatch } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
 import { createWorld, drawChar, drawPlant, drawCarPreview, PLANTS, PLANT_BY, SLOTS, PLOT_COUNT, CARS, CAR_BY } from "./world.js";
+import { createTown } from "./town.js";
 
 /* ═════════ 設定（可自行調整）═════════ */
 // 安麗獎銜：順序即等級（0＝尚未取得獎銜）。請依實際制度增減。
@@ -69,7 +70,8 @@ const defaults = () => ({
   water: WATER_MAX, waterAt: 0, garden: {}, deco: 0, decoUsed: {}
 });
 export function init(o) { ({ db, toast, esc, run } = o); }
-export function reset() { clearInterval(waterT); world?.destroy(); world = null; worldCanvas = null; user = null; admin = false; state = null; rank = 0; rewards = []; myReqs = []; cats = []; access = {}; adCat = null; adLessons = []; doneMap = {}; pend = { coins: 0, earn: 0 }; dirty = false; const st = document.querySelector("#view-game .game-stage"); if (st) st.innerHTML = ""; }
+export function reset() { stopPresence(); resMap.clear(); onMap.clear(); zone = "town"; clearInterval(waterT);
+; world?.destroy(); world = null; worldCanvas = null; user = null; admin = false; state = null; rank = 0; rewards = []; myReqs = []; cats = []; access = {}; adCat = null; adLessons = []; doneMap = {}; pend = { coins: 0, earn: 0 }; dirty = false; const st = document.querySelector("#view-game .game-stage"); if (st) st.innerHTML = ""; }
 const ensureDay = () => { if (state.day?.d !== today()) { state.day = { d: today(), lessons: 0, notes: 0, listenCoins: 0 }; dirty = true; } };
 
 // 遊戲畫面內的提示訊息（不在遊戲畫面時，退回使用全站提示）
@@ -251,7 +253,7 @@ function ensureStage() {
 <div class="g-rot"><button type="button" data-rot="-1" aria-label="向左轉">⟲</button><button type="button" id="gCompass" aria-label="回到預設視角"><i>▲</i></button><button type="button" data-rot="1" aria-label="向右轉">⟳</button></div>
 <button type="button" class="g-menubtn" id="gMenuBtn">☰ 選單</button>
 <div id="gPrompt" class="g-prompt hidden"></div>
-<div class="g-goto"><button type="button" data-go="house">🏠 房子</button><button type="button" data-go="garden">🌷 花園</button><button type="button" data-go="meeting">🏛 會議室</button></div>
+<div class="g-goto"><button type="button" data-go="town">🏘 住宅區</button><button type="button" data-go="house">🏠 我的家</button><button type="button" data-go="garden">🌷 花園</button><button type="button" data-go="meeting">🏛 會議室</button></div>
 <div id="gSheet" class="g-sheet hidden"></div>
 <div id="gMenu" class="g-menu hidden"><div class="g-menu-head"><b>🏡 我的家園</b><button type="button" id="gMenuX" aria-label="關閉選單">×</button></div><div class="g-menu-body"><div id="gPanel"></div><div class="game-rank"><div class="bar"><i id="gRankBar"></i></div><span id="gNext"></span></div></div></div>
 <div id="gDlg" class="g-dlg hidden"></div>
@@ -279,23 +281,93 @@ function startLoop() {
   const c = $("gCanvas"); if (!c || !state) return;
   if (!world || worldCanvas !== c) {
     world?.destroy(); worldCanvas = c;
-    world = createWorld({
-      canvas: c, rootEl: $("gView"), tagsEl: $("gTags"), whereEl: $("gWhere"), promptEl: $("gPrompt"), fadeEl: $("gFade"), esc,
+    const base = { canvas: c, rootEl: $("gView"), tagsEl: $("gTags"), whereEl: $("gWhere"), promptEl: $("gPrompt"), fadeEl: $("gFade"), esc,
       theme: () => { const lv = sceneOf(rank); return { ...SCENES[lv], lv, tier: lv, rank }; },
-      look: () => look(state.equipped),
-      deco: () => state.deco | 0,
-      cats: () => cats,
-      cars: parkedIds,
-      allowed,
-      garden: gardenSnapshot,
-      plant: openSheet, waterPlot, harvest,
-      openCat, openView, openGarage
-    });
-    $("gView").querySelectorAll("[data-go]").forEach(b => b.onclick = () => { closeSheet(); closeMenu(); world.goto(b.dataset.go); });
+      look: () => look(state.equipped), deco: () => state.deco | 0, cats: () => cats, allowed, openCat, openView };
+    if (zone === "town") {
+      selfHouse(); startPresence();
+      world = createTown({ ...base, scenes: SCENES, uid: user.uid, myName: user.displayName || "我", houses: houseList, houseVer: () => houseVer + ":" + sceneOf(rank) + ":" + (state.deco | 0), others: othersNow, report, enterHome: () => setZone("home", "house"), spawn: spawnAt });
+      spawnAt = "";
+    } else {
+      stopPresence();
+      world = createWorld({ ...base, cars: parkedIds, garden: gardenSnapshot, plant: openSheet, waterPlot, harvest, openGarage });
+      if (spawnAt) { const s = spawnAt; spawnAt = ""; setTimeout(() => world?.goto(s), 400); }
+    }
+    $("gView").querySelectorAll("[data-go]").forEach(b => b.onclick = () => { closeSheet(); closeMenu(); go(b.dataset.go); });
   }
   clearInterval(waterT); waterT = setInterval(paintWater, 1000); paintWater();
   world.refresh(); world.start();
 }
+/* ═════════ 住宅區：區域切換、在線玩家同步 ═════════ */
+const PUSH_GAP = 1500, SEEN_MS = 35000;
+let zone = "town", spawnAt = "", houseVer = 0, joinedAt = 0, presUnsub = null, presReady = Promise.resolve(), meRep = null, lastPush = 0, pushT = null;
+const resMap = new Map(), onMap = new Map();
+const lookKey = e => [e.breed, e.skin, e.hair, e.outfit, e.accessory].join("|");
+function selfHouse() {
+  if (!user) return; const old = resMap.get(user.uid);
+  resMap.set(user.uid, { uid: user.uid, name: user.displayName || "我", tier: sceneOf(rank), deco: state?.deco | 0, joined: old?.joined || joinedAt || (joinedAt = Date.now()) });
+}
+function ingest(id, d, live) {
+  if (!d || typeof d.x !== "number") return;
+  const me = id === user?.uid, prev = resMap.get(id);
+  const nh = me ? { uid: id, name: user.displayName || "我", tier: sceneOf(rank), deco: state?.deco | 0, joined: d.joined || prev?.joined || 0 }
+    : { uid: id, name: d.name || "住戶", tier: d.tier | 0, deco: d.deco | 0, joined: d.joined || 0 };
+  if (!prev || prev.tier !== nh.tier || prev.deco !== nh.deco || prev.name !== nh.name || prev.joined !== nh.joined) houseVer++;
+  resMap.set(id, nh);
+  if (me) return;
+  const lk = d.look || {};
+  onMap.set(id, { uid: id, name: nh.name, look: look(lk), key: lookKey(lk), x: d.x, y: d.y, tx: typeof d.tx === "number" ? d.tx : d.x, ty: typeof d.ty === "number" ? d.ty : d.y, yaw: d.yaw || 0, mode: d.mode || "idle", seat: d.seat | 0, t: d.t || 0, seen: live || Date.now() - (d.t || 0) < SEEN_MS ? Date.now() : 0 });
+}
+const houseList = () => { selfHouse(); return [...resMap.values()].sort((a, b) => (a.joined - b.joined) || (a.uid < b.uid ? -1 : 1)); };
+const othersNow = () => { const now = Date.now(), a = []; onMap.forEach(p => { if (now - p.seen < SEEN_MS && p.mode !== "away") a.push(p); }); return a; };
+function startPresence() {
+  stopPresence();
+  presReady = (async () => {
+    try { const all = await getDocs(collection(db, "presence")); all.forEach(d => ingest(d.id, d.data(), false)); }
+    catch (e) { console.warn("住宅區名單讀取失敗（Firestore Rules 可能尚未更新）", e.code || e.message); }
+    selfHouse(); joinedAt = resMap.get(user.uid)?.joined || Date.now(); selfHouse(); houseVer++;
+  })();
+  try {
+    let first = true;
+    presUnsub = onSnapshot(query(collection(db, "presence"), where("t", ">", Date.now() - 60000)),
+      snap => { snap.docChanges().forEach(c => { if (c.type !== "removed") ingest(c.doc.id, c.doc.data(), !first); }); first = false; },
+      e => console.warn("在線玩家同步失敗", e.code || e.message));
+  } catch (e) { console.warn(e); }
+}
+function stopPresence() { presUnsub?.(); presUnsub = null; clearTimeout(pushT); }
+function report(s) { meRep = s; clearTimeout(pushT); pushT = setTimeout(pushPresence, Math.max(0, PUSH_GAP - (Date.now() - lastPush))); }
+async function pushPresence() {
+  if (!state || !user || !meRep) return;
+  await presReady; lastPush = Date.now();
+  const e = state.equipped, s = meRep, r1 = v => Math.round(v * 10) / 10;
+  try {
+    await setDoc(doc(db, "presence", user.uid), {
+      name: (user.displayName || "住戶").slice(0, 40), tier: sceneOf(rank), deco: state.deco | 0,
+      look: { breed: e.breed || "", skin: e.skin || "", hair: e.hair || "", outfit: e.outfit || "", accessory: e.accessory || "" },
+      x: r1(s.x), y: r1(s.y), tx: r1(s.tx), ty: r1(s.ty), yaw: r1(s.yaw || 0), mode: s.mode, seat: s.seat | 0, t: Date.now(), joined: joinedAt || Date.now()
+    });
+  } catch (err) { console.warn("位置同步失敗（Firestore Rules 可能尚未更新）", err.code || err.message); }
+}
+function goAway() { if (!user || !meRep) return; meRep = { ...meRep, mode: "away" }; clearTimeout(pushT); pushPresence(); }
+document.addEventListener("visibilitychange", () => { if (zone !== "town") return; if (document.hidden) goAway(); else world?.beat?.(); });
+function setZone(z, spawn) {
+  if (z === zone && world) { if (spawn) world.goto(spawn); return; }
+  const fade = $("gFade"); fade?.classList.add("on");
+  setTimeout(() => {
+    if (zone === "town") { goAway(); stopPresence(); }
+    zone = z; spawnAt = spawn || "";
+    const old = $("gCanvas");
+    if (old) { const nc = document.createElement("canvas"); nc.id = "gCanvas"; nc.width = 432; nc.height = 720; old.replaceWith(nc); }
+    world?.destroy(); world = null; worldCanvas = null; closeSheet(); closeMenu();
+    startLoop(); fade?.classList.remove("on");
+  }, 260);
+}
+function go(k) {
+  if (k === "town") { zone === "town" ? world.goto("house") : setZone("town"); }
+  else if (k === "meeting") { zone === "town" ? world.goto("meeting") : setZone("town", "meeting"); }
+  else { zone === "home" ? world.goto(k) : setZone("home", k); }
+}
+
 export function render() {
   const st = document.querySelector("#view-game .game-stage"); if (!st) return;
   if (!state) { st.innerHTML = "<div class='empty-state' style='color:#b8c3d2'>遊戲資料尚未載入。請確認 Firestore Rules 已更新後，按右上角 ↻ 重新整理。</div>"; return; }

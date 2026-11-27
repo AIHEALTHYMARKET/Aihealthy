@@ -184,8 +184,22 @@ const ART = {
   car_limo: { w: 58, h: 19, draw: g => { car(g, 58, 19, 8, 6, 36, 10, "#f4f4f6", "#9fc6e0"); R(g, "#f6d365", 0, 11, 58, 1); } },
   car_super: { w: 46, h: 14, draw: g => { car(g, 46, 14, 5, 4, 16, 16, "#e9b730", "#1b2430"); R(g, "#fff3b0", 20, 7, 12, 1); } },
   car_heli: { w: 50, h: 32, draw: (g, t) => { R(g, "#00000040", 8, 30, 34, 2); R(g, "#c33", 8, 14, 28, 11); R(g, "#e44", 10, 14, 24, 3); R(g, "#f6d365", 8, 20, 28, 1); R(g, "#9fc6e0", 30, 15, 8, 6); R(g, "#c33", 0, 17, 10, 3); R(g, "#c33", 0, 12, 3, 8); R(g, "#555", 21, 10, 2, 5); const bw = Math.floor(t / 70) % 2 ? 44 : 30; R(g, "#2a2f3c", Math.round(22 - bw / 2), 9, bw, 1); R(g, "#333", 9, 28, 28, 1); R(g, "#333", 13, 25, 1, 4); R(g, "#333", 30, 25, 1, 4); } },
+  /* —— 房子外觀裝潢 —— */
+  planter: { w: 28, h: 14, draw: (g, t) => { R(g, "#c0703a", 1, 6, 26, 8); R(g, "#e0914f", 1, 6, 26, 2); R(g, "#3fae4a", 2, 3, 24, 4); [["#ff6fa5", 5], ["#ffd24a", 10], ["#ff8a5c", 15], ["#c77dff", 20], ["#ff6fa5", 24]].forEach(([c, x], i) => { disc(g, c, x, 3 + (i % 2) + Math.round(Math.sin(t / 500 + i) * 0.6), 2.2); disc(g, "#fff3b0", x, 3 + (i % 2), 0.8); }); } },
+  awning: { w: 46, h: 26, draw: g => { R(g, "#8a5a3a", 2, 14, 2, 12); R(g, "#8a5a3a", 42, 14, 2, 12); for (let i = 0; i < 6; i++) R(g, i % 2 ? "#ffffff" : "#ff5a7a", 1 + i * 7.5, 6, 7.5, 8); R(g, "#d63354", 0, 4, 46, 3); for (let i = 0; i < 6; i++) disc(g, i % 2 ? "#ffffff" : "#ff5a7a", 4.7 + i * 7.5, 15, 3.5); } },
+  arch: { w: 52, h: 42, draw: (g, t) => { R(g, "#8a5a3a", 2, 14, 4, 28); R(g, "#8a5a3a", 46, 14, 4, 28); for (let i = 0; i <= 10; i++) { const a = Math.PI * i / 10, x = 26 - Math.cos(a) * 23, y = 16 - Math.sin(a) * 14; disc(g, "#3fae4a", x, y, 3.2); if (i % 2 === 0) disc(g, ["#ff6fa5", "#ffd24a", "#c77dff"][(i / 2) % 3], x, y - 1.5, 2); } for (const y of [22, 30, 38]) { disc(g, "#3fae4a", 4, y, 2.6); disc(g, "#3fae4a", 48, y, 2.6); disc(g, "#ff6fa5", 4, y - 1, 1.6); disc(g, "#ffd24a", 48, y - 1, 1.6); } } },
+  hedge: { w: 22, h: 18, draw: g => { R(g, "#6b4a2a", 8, 14, 6, 4); disc(g, "#2f9e4f", 6, 11, 6); disc(g, "#3fbf5f", 16, 11, 6); disc(g, "#3fbf5f", 11, 7, 7); [[5, 9, "#ff6fa5"], [12, 4, "#ffd24a"], [17, 10, "#ff6fa5"], [10, 10, "#ffffff"]].forEach(([x, y, c]) => disc(g, c, x, y, 1.4)); } },
+  flagpole: { w: 18, h: 56, draw: (g, t) => { const w = Math.sin(t / 250) * 1.5; R(g, "#a8801f", 5, 54, 8, 2); R(g, "#c8d0dc", 8, 6, 2, 50); disc(g, "#ffd24a", 9, 5, 2.5); R(g, "#e8456b", 10, 8 + w * 0.3, 8, 6); disc(g, "#ffd24a", 14, 11 + w * 0.3, 1.5); } },
   fountain1: fountain(1), fountain2: fountain(2), fountain3: fountain(3)
 };
+// 串燈：掛在正面牆頂，寬度與牆高隨房子等級
+const bulbs = (w, wh) => ({ w, h: wh + 6, draw: (g, t) => {
+  const n = Math.max(6, Math.round(w / 9)), cl = ["#ff5a7a", "#ffd24a", "#5fd3ff", "#7be37b"];
+  for (let i = 0; i <= n; i++) {
+    const x = 2 + i * (w - 4) / n, y = 8 + Math.sin(Math.PI * ((i % 4) / 4)) * 3, c = cl[(i + Math.floor(t / 500)) % 4];
+    g.globalAlpha = 0.35; disc(g, c, x, y, 3.4); g.globalAlpha = 1; disc(g, c, x, y, 1.8);
+  }
+} });
 ART.car_bike = ART.bike;
 for (const k in ART) { const a = ART[k]; if (!a.w) a.w = 20; }
 
@@ -200,8 +214,8 @@ export const SLOTS = [
 ];
 
 /* ───────── 地圖：依房子等級（tier 0～6）產生牆、物品、路徑 ───────── */
-export function buildMap(tierIn, carsIn = []) {
-  const tier = Math.max(0, Math.min(6, tierIn | 0));
+export function buildMap(tierIn, carsIn = [], decoIn = 0) {
+  const tier = Math.max(0, Math.min(6, tierIn | 0)), deco = Math.max(0, Math.min(6, decoIn | 0));
   const hw = HW[tier], hh = HH[tier], hx = Math.round(DOOR_X - hw / 2), hy = HY, wallH = 18 + tier * 3;
   const walls = [], solids = [], objs = [];
   function seg(x0, y0, x1, y1, fence) {
@@ -221,7 +235,7 @@ export function buildMap(tierIn, carsIn = []) {
   vwall(10, 350 + GY, 548 + GY, [], true); vwall(630, 350 + GY, 548 + GY, [], true); hwall(350 + GY, 10, 630, [[296, 344]], true); hwall(548 + GY, 10, 630, [], true);
 
   const add = (id, label, x, fy, fp, ex = {}) => {
-    const a = ART[id], ob = { id, label, key: id, fx: x, fy, w: a.w, h: a.h, art: a, fw: fp[0], fh: fp[1], sx: x, sy: fy + 16, ...ex };
+    const a = ex.art || ART[id], ob = { id, label, key: id, fx: x, fy, w: a.w, h: a.h, art: a, fw: fp[0], fh: fp[1], sx: x, sy: fy + 16, ...ex };
     objs.push(ob); if (fp[0] > 0) solids.push([x - fp[0] / 2, fy - fp[1], x + fp[0] / 2, fy + 2]); return ob;
   };
   const rnd = Math.round, fy0 = hy + hh + 20;
@@ -249,6 +263,14 @@ export function buildMap(tierIn, carsIn = []) {
   }
   if (tier >= 5) { add("deckchair", "躺椅", 60, 274, [18, 8], { decor: 1 }); add("deckchair", "躺椅", 100, 274, [18, 8], { decor: 1 }); }
   if (tier >= 6) { add("statue", "黃金雕像", 430, fy0 + 12, [12, 8], { decor: 1 }); add("statue", "黃金雕像", 200, fy0 + 12, [12, 8], { decor: 1 }); }
+  /* 房子外觀裝潢（每看一次廣告＝學完一個新檔案，升一級；等級由低到高累積） */
+  const fyw = hy + hh;   // 正面牆的底邊
+  if (deco >= 1) { add("planter", "花箱", hx + 24, fyw + 9, [0, 0], { decor: 1 }); add("planter", "花箱", hx + hw - 24, fyw + 9, [0, 0], { decor: 1 }); }
+  if (deco >= 2) add("awning", "遮陽棚", DOOR_X, fyw + 5, [0, 0], { decor: 1 });
+  if (deco >= 3) add("lights", "串燈", hx + hw / 2, fyw + 4, [0, 0], { decor: 1, art: bulbs(hw - 10, wallH) });
+  if (deco >= 4) add("arch", "花拱門", DOOR_X, fyw + 16, [0, 0], { decor: 1 });
+  if (deco >= 5) { add("hedge", "樹籬", hx + 8, fyw + 12, [0, 0], { decor: 1 }); add("hedge", "樹籬", hx + hw - 8, fyw + 12, [0, 0], { decor: 1 }); }
+  if (deco >= 6) { add("flagpole", "旗幟", hx + hw + 18, fyw + 10, [0, 0], { decor: 1 }); add("flagpole", "旗幟", hx - 18, fyw + 10, [0, 0], { decor: 1 }); }
   [[60, 70], [230, 60], [380, 76], [616, 196], [616, 312], [30, 346], [90, 450], [140, 505], [560, 450], [400, 480], [220, 490], [610, 520]].forEach(([x, y]) => add("tree", "樹", x, y, [8, 6], { decor: 1 }));
   /* 停車位：停放玩家買的車（點車可打開車庫） */
   const cap = tier >= 3 ? 2 : 1;
@@ -327,7 +349,7 @@ export function createWorld(o) {
   let map = {}, unplaced = [], areaName = "", chips = [], drag = null, roofA = 0.93, roofH = 1;
   let ang = 0, angT = 0, Z = 1, Zt = 1, K = K0, Kt = K0, cs = 1, sn = 0, SH = 1;
   const ptrs = new Map(); let pinch = null;
-  const carsKey = () => (o.cars ? o.cars() : []).join(",");
+  const carsKey = () => (o.cars ? o.cars() : []).join(","), decoN = () => (o.deco ? o.deco() : 0) | 0, keyOf = T => T.tier + "|" + carsKey() + "|" + decoN();
 
   // 世界座標 → 畫面座標（第三個值＝離鏡頭的遠近，用來排序）
   const P = (wx, wy) => { const dx = wx - pos.x, dy = wy - pos.y, ry = -dx * sn + dy * cs; return [CX + (dx * cs + dy * sn) * Z, CY + ry * K * Z, ry]; };
@@ -374,8 +396,8 @@ export function createWorld(o) {
   }
 
   function rebuild() {
-    const T = o.theme(), key = T.tier + "|" + carsKey(); if (M && key === mapKey) return;
-    const first = !M; mapKey = key; tier = T.tier; M = buildMap(tier, o.cars ? o.cars() : []);
+    const T = o.theme(), key = keyOf(T); if (M && key === mapKey) return;
+    const first = !M; mapKey = key; tier = T.tier; M = buildMap(tier, o.cars ? o.cars() : [], decoN());
     groundCv = document.createElement("canvas"); groundCv.width = WW * 2; groundCv.height = WH * 2; paintGround(T);
     wallCol = { sides: [0.78, 0.86, 0.95, 1.05].map(f => shade(vivid(T.wall), f)), top: shade(vivid(T.wall), 1.18) };
     if (first || M.blocked(pos.x, pos.y)) pos = { x: M.spawn.x, y: M.spawn.y };
@@ -558,7 +580,7 @@ export function createWorld(o) {
     if (now - last < 33) return;
     const dt = Math.min(0.06, (now - last) / 1000); last = now;
     const t = Date.now() - T0, T = o.theme();
-    if (T.tier + "|" + carsKey() !== mapKey) { rebuild(); assign(); tags(); prompt(); }
+    if (keyOf(T) !== mapKey) { rebuild(); assign(); tags(); prompt(); }
     ang += (angT - ang) * 0.3; Z += (Zt - Z) * 0.3; K += (Kt - K) * 0.3;
     cs = Math.cos(ang); sn = Math.sin(ang); SH = Z * Math.max(0.3, Math.sqrt(1 - K * K) / 0.76);   // 物體高度隨俯仰角縮放
     let moving = false;

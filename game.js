@@ -18,6 +18,8 @@ const SCENES = [
 
 // 花園：水桶最多 50 滴，每 3 小時補滿（即每 3.6 分鐘 1 滴）
 const WATER_MAX = 50, DROP_MS = 3 * 3600 * 1000 / WATER_MAX;
+// 房子外觀裝潢（共 6 級，每級＝看一次廣告）
+const DECOS = ["花箱", "遮陽棚", "串燈", "花拱門", "圓圓樹籬", "旗幟"], DECO_MAX = DECOS.length;
 
 /* ═════════ 裝扮資料（Q 版貓咪：品種＝外型與花紋，毛色＝顏色）═════════ */
 const S = (id, name, color, price, minRank = 0) => ({ id, slot: "skin", name, color, price, minRank });   // 毛色（沿用舊的 skin_ 編號，舊購買紀錄不會丟）
@@ -48,6 +50,7 @@ const look = e => ({ skin: byId[e.breed] || byId.breed_tabby, fur: byId[e.skin] 
 /* ═════════ 狀態 ═════════ */
 let db, toast, esc, run;
 let user = null, admin = false, state = null, rank = 0, rewards = [], myReqs = [];
+let adCat = null, adLessons = [], doneMap = {};   // 裝潢廣告：指定分類、其課程、我已學完的課程
 let cats = [], access = {};           // 場景用：學習分類與我的分類權限
 let world = null, worldCanvas = null, waterT = 0;
 let tab = "style", slotTab = "breed", saveT = null, dirty = false, pend = { coins: 0, earn: 0 };
@@ -62,10 +65,10 @@ const defaults = () => ({
   owned: ITEMS.filter(i => i.price === 0 && !i.minRank).map(i => i.id).concat(CARS.filter(c => c.price === 0 && !c.minRank).map(c => c.id)),
   equipped: { breed: "breed_tabby", skin: "skin_1", hair: "hair_sb", outfit: "outfit_tee", accessory: "", cars: ["car_bike"] },
   lessonAwarded: {}, noteAwarded: {}, day: { d: "", lessons: 0, notes: 0, listenCoins: 0 },
-  water: WATER_MAX, waterAt: 0, garden: {}
+  water: WATER_MAX, waterAt: 0, garden: {}, deco: 0, decoUsed: {}
 });
 export function init(o) { ({ db, toast, esc, run } = o); }
-export function reset() { clearInterval(waterT); world?.destroy(); world = null; worldCanvas = null; user = null; admin = false; state = null; rank = 0; rewards = []; myReqs = []; cats = []; access = {}; pend = { coins: 0, earn: 0 }; dirty = false; }
+export function reset() { clearInterval(waterT); world?.destroy(); world = null; worldCanvas = null; user = null; admin = false; state = null; rank = 0; rewards = []; myReqs = []; cats = []; access = {}; adCat = null; adLessons = []; doneMap = {}; pend = { coins: 0, earn: 0 }; dirty = false; }
 const ensureDay = () => { if (state.day?.d !== today()) { state.day = { d: today(), lessons: 0, notes: 0, listenCoins: 0 }; dirty = true; } };
 
 // 分類是否可進入（規則與 app.js 相同：營養課程／需審核分類要先核准）
@@ -93,7 +96,7 @@ export async function load(u, isAdm) {
   state = {
     ...d, ...sv, equipped: { ...d.equipped, ...(sv.equipped || {}) }, owned: [...new Set([...d.owned, ...(sv.owned || [])])],
     lessonAwarded: sv.lessonAwarded || {}, noteAwarded: sv.noteAwarded || {}, day: sv.day || d.day,
-    garden, water: typeof sv.water === "number" ? sv.water : WATER_MAX, waterAt: typeof sv.waterAt === "number" ? sv.waterAt : Date.now()
+    garden, deco: Math.max(0, Math.min(DECO_MAX, sv.deco | 0)), decoUsed: sv.decoUsed || {}, water: typeof sv.water === "number" ? sv.water : WATER_MAX, waterAt: typeof sv.waterAt === "number" ? sv.waterAt : Date.now()
   };
   state.equipped.cars = Array.isArray(state.equipped.cars) ? state.equipped.cars.filter(id => CAR_BY[id]) : ["car_bike"];
   rank = Math.max(0, Math.min(RANKS.length - 1, (r?.exists() ? r.data().rank : 0) | 0));
@@ -101,6 +104,7 @@ export async function load(u, isAdm) {
   myReqs = rq ? rq.docs.map(x => ({ id: x.id, ...x.data() })).sort((a, b) => secs(b.requestedAt) - secs(a.requestedAt)) : [];
   cats = cs ? cs.docs.map(x => ({ id: x.id, ...x.data() })).filter(x => x.type === "mp3" || x.type === "nutrition").sort((a, b) => sortKey(a) - sortKey(b)) : [];
   access = {}; ac?.forEach(x => { const v = x.data(); if (v.categoryId) access[v.categoryId] = v.status; });
+  await loadAds();
   ensureDay(); dailyLogin(); rankBonus();
   if (dirty) schedule();
   paintHud(); if (!$("view-game")?.classList.contains("hidden")) paintPanel();
@@ -135,7 +139,9 @@ function rankBonus() {
   award(sum, `晉升「${RANKS[rank]}」！房子升級為「${SCENES[sceneOf(rank)].name}」`);
 }
 export function onLessonComplete(id) {
-  if (!state || !id || state.lessonAwarded[id]) return;
+  if (!state || !id) return;
+  decoCheck(id);
+  if (state.lessonAwarded[id]) return;
   state.lessonAwarded[id] = true; ensureDay(); state.day.lessons++; dirty = true;
   award(50, "完成學習單元");
 }
@@ -240,6 +246,7 @@ function startLoop() {
       canvas: c, rootEl: $("gView"), tagsEl: $("gTags"), whereEl: $("gWhere"), promptEl: $("gPrompt"), esc,
       theme: () => { const lv = sceneOf(rank); return { ...SCENES[lv], lv, tier: lv, rank }; },
       look: () => look(state.equipped),
+      deco: () => state.deco | 0,
       cats: () => cats,
       cars: parkedIds,
       allowed,
@@ -259,10 +266,52 @@ export function render() {
 }
 function paintPanel() {
   const root = $("gPanel"); if (!root || !state) return;
-  const tabs = [["style", "造型商店"], ["car", "車庫"], ["reward", "獎勵兌換"], ["task", "任務與獎銜"]];
+  const tabs = [["style", "造型商店"], ["deco", "房子裝潢"], ["car", "車庫"], ["reward", "獎勵兌換"], ["task", "任務與獎銜"]];
   root.innerHTML = `<div class="g-tabs">${tabs.map(([k, n]) => `<button class="g-tab${tab === k ? " active" : ""}" data-gtab="${k}">${n}</button>`).join("")}</div><div id="gBody"></div>`;
   root.querySelectorAll("[data-gtab]").forEach(b => b.onclick = () => { tab = b.dataset.gtab; paintPanel(); });
-  if (tab === "style") paintStyle(); else if (tab === "car") paintCars(); else if (tab === "reward") paintRewards(); else paintTasks();
+  if (tab === "style") paintStyle(); else if (tab === "deco") paintDeco(); else if (tab === "car") paintCars(); else if (tab === "reward") paintRewards(); else paintTasks();
+}
+/* ═════════ 房子外觀裝潢：看廣告＝學習指定分類內一個「沒學過、沒用過」的檔案 ═════════ */
+async function loadAds() {
+  adCat = cats.find(c => c.decoAds) || null; adLessons = []; doneMap = {};
+  if (!adCat || !user) return;
+  try {
+    const [ls, pr] = await Promise.all([
+      getDocs(query(collection(db, "lessons"), where("categoryId", "==", adCat.id))),
+      getDocs(collection(db, "users", user.uid, "progress"))
+    ]);
+    adLessons = ls.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => sortKey(a) - sortKey(b));
+    pr.forEach(d => { if (d.data().completed) doneMap[d.id] = true; });
+  } catch (e) { console.warn("讀取裝潢廣告失敗", e.code || e.message); }
+}
+// 還能拿來當廣告的檔案：沒用來換過裝潢、也還沒學完過
+const adAvail = () => adLessons.filter(l => !state.decoUsed[l.id] && !doneMap[l.id]);
+function decoCheck(id) {
+  if (!adLessons.some(l => l.id === id) || state.decoUsed[id] || state.deco >= DECO_MAX) return;
+  state.decoUsed[id] = true; state.deco++; doneMap[id] = true; dirty = true; schedule();
+  toast(`🏡 房子外觀升級：${DECOS[state.deco - 1]}！`);
+  world?.refresh(); if (!$("view-game")?.classList.contains("hidden")) paintPanel();
+}
+function watchAd() {
+  if (!adCat) return;
+  if (!allowed(adCat)) { openCat(adCat.id); return; }   // 需審核的分類：沿用申請流程
+  const l = adAvail()[0]; if (!l) return;
+  if (!confirm(`看廣告＝完整學習《${l.title}》。\n學完（播放到結束）即可升級「${DECOS[state.deco]}」，這個檔案之後不會再出現。\n現在開始？`)) return;
+  openCat(adCat.id);
+  document.querySelector(`#view-${adCat.type} [data-open="${CSS.escape(l.id)}"]`)?.click();
+}
+function paintDeco() {
+  const lv = state.deco | 0, left = adCat ? adAvail().length : 0, ok = adCat && allowed(adCat);
+  let msg, btn = "";
+  if (!adCat) msg = "管理員尚未指定「裝潢廣告分類」。";
+  else if (lv >= DECO_MAX) msg = "房子外觀裝潢已全部完成！";
+  else if (!ok) { msg = `「${esc(adCat.name)}」需要先取得進入權限，才能看廣告。`; btn = "申請進入分類"; }
+  else if (!left) msg = "目前沒有新的廣告檔案（你都學過了），請等管理員新增。";
+  else { msg = `目前還有 ${left} 個新檔案可以當廣告。`; btn = `看廣告升級：${esc(DECOS[lv])}`; }
+  $("gBody").innerHTML = `<p class="form-hint">看一次「廣告」＝完整學習${adCat ? "「" + esc(adCat.name) + "」" : "指定分類"}裡一個你還沒學過的檔案。每個檔案只能換一次裝潢，不會重複學同一個。</p>
+  <div class="g-ladder">${DECOS.map((n, i) => `<div class="g-rung${i === lv ? " now" : i < lv ? " past" : ""}"><span>${i < lv ? "★" : "☆"}</span><b>${esc(n)}</b><small>${i < lv ? "已裝潢" : i === lv ? "下一個" : "第 " + (i + 1) + " 次廣告"}</small></div>`).join("")}</div>
+  <p class="form-hint" style="margin-top:12px">${msg}</p>${btn ? `<button class="btn btn-primary" data-ad>${btn}</button>` : ""}`;
+  $("gBody").querySelector("[data-ad]")?.addEventListener("click", watchAd);
 }
 function paintStyle() {
   const slots = [["breed", "品種"], ["skin", "毛色"], ["hair", "髮型"], ["outfit", "服裝"], ["accessory", "配飾"]];
@@ -386,6 +435,7 @@ export async function renderAdmin() {
     const slotLabel = s => s.label + (s.minTier ? `（${SCENES[s.minTier].name}起）` : "");
     box.innerHTML = `
     <div class="panel"><h3>場景配置</h3><p class="form-hint">指定每個學習分類要放在地圖上的哪個位置。選「自動」會依專區分配（營養課程→廚房／溫室／風車，MP3→電腦桌／投影幕／客廳電視）。放不下的分類會出現在前院的「信箱」裡。</p>${cats.map(c => `<div class="member-row"><div><b>${esc(c.name)}</b><small>${c.type === "nutrition" ? "營養課程" : "MP3 聆聽學習"}</small></div><select class="g-rank-sel g-spot-sel" data-spot="${esc(c.id)}"><option value="">自動</option>${SLOTS.map(s => `<option value="${esc(s.key)}" ${c.spot === s.key ? "selected" : ""}>${esc(slotLabel(s))}</option>`).join("")}</select></div>`).join("") || "<div class='empty-state'>尚未建立分類。</div>"}</div>
+    <div class="panel"><h3>房子裝潢廣告分類</h3><p class="form-hint">學員「看廣告」升級房子外觀時，要學的就是這個分類裡的檔案（每人每個檔案只能用一次、學過的不會再出現）。建議選「開放」分類，避免學員要先申請；選好後立即儲存。</p><select class="g-rank-sel g-spot-sel" id="adCatSel"><option value="">（未設定）</option>${cats.map(c => `<option value="${esc(c.id)}" ${c.decoAds ? "selected" : ""}>${esc(c.name)}</option>`).join("")}</select></div>
     <div class="panel"><div class="panel-heading"><h3>兌換紀錄</h3><span class="new-badge">共 ${reqs.length} 筆</span></div><p class="form-hint">學員兌換後系統已自動扣除 coin 並標記為已兌換，這裡僅供你依紀錄實際寄送／提供獎勵。若需取消，可按「退回並退 coin」。</p>${recent.map(r => `<div class="member-row"><div><b>${esc(r.name || "學員")}　→　${esc(r.title)}</b><small>${esc(r.email || "")} · ${r.cost} coin · ${esc(when(r.requestedAt))}</small></div><div class="admin-actions"><span class="status-pill ${r.status === "fulfilled" ? "done" : ""}">${STATUS[r.status] || r.status}</span>${r.status === "fulfilled" ? `<button class="mini-btn danger" data-rej="${esc(r.id)}">退回並退 coin</button>` : ""}</div></div>`).join("") || "<div class='empty-state'>目前沒有兌換紀錄。</div>"}</div>
     <div class="admin-columns"><div class="panel"><h3>新增獎勵</h3><form id="rwForm" class="form-stack"><label>獎勵名稱<input id="rwTitle" required placeholder="例如：精美筆記本"></label><label>說明<input id="rwDesc" placeholder="選填"></label><label>所需 coin<input id="rwCost" type="number" min="0" required value="500"></label><label>需達成獎銜<select id="rwRank">${rankOpts(0)}</select></label><button class="btn btn-primary">新增獎勵</button></form></div>
     <div class="panel"><h3>獎勵清單</h3>${rws.map(r => `<div class="admin-item"><div><b>${esc(r.title)}</b><small>${r.cost} coin${r.rankRequired ? "｜需「" + esc(RANKS[r.rankRequired]) + "」" : ""}｜${r.active === false ? "已下架" : "上架中"}</small></div><div class="admin-actions"><button class="mini-btn" data-rwtoggle="${esc(r.id)}" data-on="${r.active === false ? 1 : 0}">${r.active === false ? "上架" : "下架"}</button><button class="mini-btn danger" data-rwdel="${esc(r.id)}">刪除</button></div></div>`).join("") || "<div class='empty-state'>尚未建立獎勵。</div>"}</div></div>
@@ -396,6 +446,11 @@ export async function renderAdmin() {
       const c = cats.find(x => x.id === s.dataset.spot); if (c) c.spot = s.value;
       world?.refresh();
     }, "已更新場景配置"));
+    box.querySelector("#adCatSel").onchange = e => run(async () => {
+      const v = e.target.value, batch = writeBatch(db);
+      cats.forEach(c => { if (!!c.decoAds !== (c.id === v)) batch.update(doc(db, "categories", c.id), { decoAds: c.id === v }); });
+      await batch.commit(); cats.forEach(c => { c.decoAds = c.id === v; }); await loadAds(); world?.refresh();
+    }, "已更新裝潢廣告分類");
     box.querySelectorAll("[data-rej]").forEach(b => b.onclick = async () => {
       const r = reqs.find(x => x.id === b.dataset.rej); if (!r || r.status !== "fulfilled" || !confirm(`退回「${r.title}」並退還 ${r.cost} coin 給 ${r.name || r.email}？`)) return;
       await run(async () => {

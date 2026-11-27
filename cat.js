@@ -1,18 +1,11 @@
-/* ═════════ Q 版繪圖工具（可愛美化版）═════════
-   ・保留原有遊戲邏輯
-   ・圓潤角色、柔和描邊
-   ・加強眼睛高光、腮紅、貓鬍鬚
-   ・保留品種、服裝、髮型、配件、動畫
-*/
+/* ═════════ Q 版繪圖工具（取代像素風）═════════
+   ・rect / disc：圓角、鮮豔、帶淺色描邊的色塊，舊的像素物件不用改就會變圓潤
+   ・drawChar：Q 版貓咪角色（品種＝外型與花紋，毛色＝顏色）                        */
 
-export const shade = (hex, f) => {
-  const n = parseInt(String(hex).slice(1), 16),
-    c = k => Math.max(0, Math.min(255, Math.round(((n >> k) & 255) * f)));
-  return `rgb(${c(16)},${c(8)},${c(0)})`;
-};
+export const shade = (hex, f) => { const n = parseInt(String(hex).slice(1), 16), c = k => Math.max(0, Math.min(255, Math.round(((n >> k) & 255) * f))); return `rgb(${c(16)},${c(8)},${c(0)})`; };
 
+// 把顏色調得更鮮豔（提高飽和度、稍微提亮），結果快取起來
 const VC = new Map(), DC = new Map();
-
 export function vivid(c) {
   if (typeof c !== "string" || c[0] !== "#" || c.length !== 7) return c;
   let v = VC.get(c); if (v) return v;
@@ -25,17 +18,14 @@ export function vivid(c) {
   if (!s) R = G = B = l; else { const q = l < 0.5 ? l * (1 + s) : l + s - l * s, p = 2 * l - q; R = f(p, q, h + 1 / 3); G = f(p, q, h); B = f(p, q, h - 1 / 3); }
   v = "#" + [R, G, B].map(x => Math.round(x * 255).toString(16).padStart(2, "0")).join(""); VC.set(c, v); return v;
 }
-
 const edge = c => { if (c.length !== 7) return null; let d = DC.get(c); if (!d) { d = shade(c, 0.72); DC.set(c, d); } return d; };
-
-const rr = (g, x, y, w, h, r) => { g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x + y, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath(); };
+const rr = (g, x, y, w, h, r) => { g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath(); };
 
 export function rect(g, c, x, y, w, h) {
   if (w <= 0 || h <= 0) return;
   c = vivid(c); g.fillStyle = c; g.beginPath(); rr(g, x, y, w, h, Math.min(w, h, 8) * 0.32); g.fill();
   const e = w >= 4 && h >= 4 ? edge(c) : null; if (e) { g.lineWidth = 0.5; g.strokeStyle = e; g.stroke(); }
 }
-
 export function disc(g, c, cx, cy, r) {
   c = vivid(c); g.beginPath(); g.arc(cx, cy, r, 0, 6.2832); g.fillStyle = c; g.fill();
   const e = r >= 4 ? edge(c) : null; if (e) { g.lineWidth = 0.6; g.strokeStyle = e; g.stroke(); }
@@ -70,11 +60,9 @@ export function drawChar(g, cx, fy, L, t, walk = false, face = 1, sit = false) {
   const o = L.outfit, hc = L.hair ? vivid(L.hair.color) : null, st = L.hair?.style, acc = L.acc?.kind;
   const c1 = vivid(o.color), c2 = vivid(o.color2), c1d = shade(c1, 0.7);
   const rx = B.rx || 11, ry = B.ry || 9.3;
-
   g.save(); g.translate(cx, 0); if (face < 0) g.scale(-1, 1);
   g.lineJoin = "round"; g.lineCap = "round";
   ell(g, 0, fy - 0.5, 9.5, 2.2, "rgba(60,40,80,.2)");
-
   const by = fy, hy = by - 19 + bob + (sit ? 2 : 0), ty = by - 14 + bob * 0.5 + (sit ? 1.5 : 0);
 
   // 尾巴
@@ -103,7 +91,6 @@ export function drawChar(g, cx, fy, L, t, walk = false, face = 1, sit = false) {
   if (o.kind === "hanbok") { tri(g, [[-1.8, ty + 3], [0, ty + 5.2], [1.8, ty + 3]], c2); rrc(g, -6.4, ty + 6.2, 12.8, 1.6, 0.8, "#fff"); }
   if (o.kind === "lab") { tri(g, [[-3.6, ty + 1.4], [0, ty + 5.5], [-1, ty + 1.4]], c2); tri(g, [[3.6, ty + 1.4], [0, ty + 5.5], [1, ty + 1.4]], c2); }
   if (o.kind === "robe") { rrc(g, -6.4, ty + 1.2, 3, 9.4, 1.5, c2); rrc(g, 3.4, ty + 1.2, 3, 9.4, 1.5, c2); }
-
   // 手
   const arm = (x, sw) => { ell(g, x, ty + 6 + sw, 2.1, 3.2, c1, c1d); ell(g, x * 1.03, ty + 8.8 + sw, 1.9, 1.8, pt || body, OUT); };
   const sw = sit ? Math.sin(t / 90) * 0.7 : walk ? ph * 1.6 : 0;
@@ -115,31 +102,21 @@ export function drawChar(g, cx, fy, L, t, walk = false, face = 1, sit = false) {
   const eh = B.bigEar ? 15 : 12.2;
   for (const s of [-1, 1]) {
     const ec = pt || body;
-    if (B.fold) {
-      tri(g, [[s * 10.4, hy - 3.4], [s * 9.6, hy - 9.6], [s * 4.6, hy - 8.3]], ec, OUT);
-      tri(g, [[s * 10.4, hy - 3.4], [s * 8.2, hy - 6.2], [s * 9.6, hy - 9.6]], shade(ec, 0.85), null);
-    } else {
+    if (B.fold) { tri(g, [[s * 10.4, hy - 3.4], [s * 9.6, hy - 9.6], [s * 4.6, hy - 8.3]], ec, OUT); tri(g, [[s * 10.4, hy - 3.4], [s * 8.2, hy - 6.2], [s * 9.6, hy - 9.6]], shade(ec, 0.85), null); }
+    else {
       tri(g, [[s * 10.6, hy - 2.6], [s * 3.2, hy - 8.6], [s * 8.8, hy - eh]], ec, OUT, 0.9);
       tri(g, [[s * 9, hy - 4.4], [s * 5.4, hy - 7.6], [s * 8.2, hy - eh + 3.2]], "#ff9eb5", null);
       if (B.tuft) { g.beginPath(); g.moveTo(s * 8.8, hy - eh); g.lineTo(s * 9.6, hy - eh - 3); g.moveTo(s * 8.8, hy - eh); g.lineTo(s * 7.2, hy - eh - 2.6); g.lineWidth = 0.9; g.strokeStyle = OUT; g.stroke(); }
     }
   }
-
-  // 臉頰毛
+  // 臉頰毛（波斯、緬因）
   if (B.fluffy) { ell(g, -9.6, hy + 4, 3.8, 3.3, body, OUT); ell(g, 9.6, hy + 4, 3.8, 3.3, body, OUT); }
-
   // 頭
   ell(g, 0, hy, rx, ry, body, OUT, 0.9);
-
-  // 頭部柔光效果
-  ell(g, -3.2, hy - 4.5, 4.5, 2.2, "rgba(255,255,255,.10)");
-
   g.save(); g.beginPath(); g.ellipse(0, hy, rx, ry, 0, 0, 6.2832); g.clip();
-
-  // 品種花紋
   if (B.pat === "stripe") {
     const sc = B.strong ? dkc : shade(body, 0.7);
-    g.strokeStyle = sc; g.lineWidth = B.strong ? 1.3 : 1;
+    g.strokeStyle = sc; g.lineWidth = B.strong ? 1.3 : 1; 
     for (const x of [-2.6, 0, 2.6]) { g.beginPath(); g.moveTo(x, hy - ry); g.lineTo(x * 0.9, hy - 5.4); g.stroke(); }
     for (const s of [-1, 1]) for (const dy of [0, 2.2]) { g.beginPath(); g.moveTo(s * rx, hy + 0.4 + dy); g.lineTo(s * 8, hy + 1 + dy); g.stroke(); }
   } else if (B.pat === "spots") {
@@ -153,122 +130,48 @@ export function drawChar(g, cx, fy, L, t, walk = false, face = 1, sit = false) {
     for (const x of [-3, 0, 3]) { g.beginPath(); g.moveTo(x - 1.4, hy - 6); g.quadraticCurveTo(x, hy - 7, x + 1.4, hy - 6); g.stroke(); }
   }
   g.restore();
-
   if (!pt && !bald) ell(g, 0, hy + 4.6, 4.8, 3.3, "rgba(255,255,255,.5)");
 
-  // ═══════════════ 臉部美化：大眼、亮點 ═══════════════
+  // 臉：大眼睛、鼻子、嘴、鬍鬚、腮紅
   const ey = hy + (B.flat ? 0.2 : 0.8), ex = B.flat ? 4 : 4.4;
-
   for (const s of [-1, 1]) {
-    if (t % 3300 < 130) {
-      // 閉眼動畫
-      g.beginPath(); g.moveTo(s * ex - 2.4, ey + 0.6);
-      g.quadraticCurveTo(s * ex, ey + 2.6, s * ex + 2.4, ey + 0.6);
-      g.lineWidth = 0.9; g.strokeStyle = "#2b2233"; g.stroke();
-      continue;
-    }
-
-    // 眼睛外框
-    ell(g, s * ex, ey, 2.95, 3.45, "#352536");
-    // 眼球
-    ell(g, s * ex, ey + 0.3, 2.45, 2.95, B.eye);
-    // 瞳孔
-    ell(g, s * ex, ey + 0.4, 1.35, 2.3, "#1b1424);
-    // 大眼睛高光
-    ell(g, s * ex - 0.85, ey - 1.15, 1.05, 1.05, "#fff");
-    // 小眼睛高光
-    ell(g, s * ex + 0.95, ey + 1.2, 0.55, 0.55, "#fff");
-    // 眼睛底部反光
-    ell(g, s * ex, ey + 2.2, 1.25, 0.65, "rgba(255,255,255,.14)");
+    if (t % 3300 < 130) { g.beginPath(); g.moveTo(s * ex - 2.4, ey + 0.6); g.quadraticCurveTo(s * ex, ey + 2.6, s * ex + 2.4, ey + 0.6); g.lineWidth = 0.9; g.strokeStyle = "#2b2233"; g.stroke(); continue; }
+    ell(g, s * ex, ey, 2.7, 3.2, "#2b2233");
+    ell(g, s * ex, ey + 0.3, 2.3, 2.8, B.eye);
+    ell(g, s * ex, ey + 0.4, 1.2, 2.2, "#1b1424");
+    ell(g, s * ex - 0.8, ey - 1.1, 1, 1, "#fff"); ell(g, s * ex + 0.9, ey + 1.2, 0.5, 0.5, "#fff");
   }
-
-  // 鼻子
   const ny = hy + (B.flat ? 3.2 : 3.8);
-  tri(g, [[-1.3, ny], [1.3, ny], [0, ny + 1.5]], "#ff91a9", OUT, 0.45);
-
-  // 嘴巴
-  g.beginPath();
-  g.moveTo(0, ny + 1.5);
-  g.lineTo(0, ny + 2.4);
-  g.moveTo(0, ny + 2.4);
-  g.quadraticCurveTo(-1.5, ny + 4, -3, ny + 2.6);
-  g.moveTo(0, ny + 2.4);
-  g.quadraticCurveTo(1.5, ny + 4, 3, ny + 2.6);
-  g.lineWidth = 0.75; g.strokeStyle = "#754950"; g.stroke();
-
-  // ═══════════════ 貓咪鬍鬚 ═══════════════
+  tri(g, [[-1.3, ny], [1.3, ny], [0, ny + 1.5]], "#ff6f8d", OUT, 0.4);
+  g.beginPath(); g.moveTo(0, ny + 1.5); g.lineTo(0, ny + 2.4); g.moveTo(0, ny + 2.4); g.quadraticCurveTo(-1.5, ny + 4, -3, ny + 2.6); g.moveTo(0, ny + 2.4); g.quadraticCurveTo(1.5, ny + 4, 3, ny + 2.6);
+  g.lineWidth = 0.6; g.strokeStyle = OUT; g.stroke();
   if (!bald) {
-    g.lineWidth = 0.55;
-    g.strokeStyle = "rgba(90,60,60,.62)";
-    for (const s of [-1, 1]) {
-      g.beginPath(); g.moveTo(s * 6.2, ny + 0.2); g.quadraticCurveTo(s * 9.5, ny - 1.1, s * 13.2, ny - 1.8); g.stroke();
-      g.beginPath(); g.moveTo(s * 6.4, ny + 1.4); g.quadraticCurveTo(s * 10.0, ny + 1.6, s * 13.5, ny + 2.4); g.stroke();
-      g.beginPath(); g.moveTo(s * 6.0, ny + 2.5); g.quadraticCurveTo(s * 9.3, ny + 4.0, s * 12.8, ny + 5.0); g.stroke();
-    }
+    g.lineWidth = 0.45; g.strokeStyle = "rgba(90,60,60,.6)"; g.beginPath();
+    for (const s of [-1, 1]) { g.moveTo(s * 7, ny + 0.4); g.lineTo(s * 13, ny - 1); g.moveTo(s * 7, ny + 1.6); g.lineTo(s * 13, ny + 2.2); }
+    g.stroke();
   }
+  ell(g, -7.4, hy + 4.6, 2, 1.2, "rgba(255,110,150,.45)"); ell(g, 7.4, hy + 4.6, 2, 1.2, "rgba(255,110,150,.45)");
 
-  // 腮紅
-  ell(g, -7.4, hy + 4.6, 2.3, 1.45, "rgba(255,110,150,.34)");
-  ell(g, 7.4, hy + 4.6, 2.3, 1.45, "rgba(255,110,150,.34)");
-
-  // 髮型
+  // 髮型（貓咪也能換髮型）
   if (hc) {
     if (st === "short") { ell(g, 0, hy - 9, 4.6, 2.7, hc, OUT); ell(g, -3.6, hy - 8.2, 2.5, 1.9, hc, OUT); }
     else if (st === "bob" || st === "long") rrc(g, -8.8, hy - 9.4, 17.6, 4.6, 2.3, hc, OUT);
-    else if (st === "spiky") {
-      tri(g, [[-4.6, hy - 8.4], [-3.4, hy - 14.5], [-1, hy - 8.8]], hc, OUT);
-      tri(g, [[-1.6, hy - 9], [0, hy - 15.5], [1.6, hy - 9]], hc, OUT);
-      tri(g, [[1, hy - 8.8], [3.4, hy - 14.5], [4.6, hy - 8.4]], hc, OUT);
-    }
+    else if (st === "spiky") { tri(g, [[-4.6, hy - 8.4], [-3.4, hy - 14.5], [-1, hy - 8.8]], hc, OUT); tri(g, [[-1.6, hy - 9], [0, hy - 15.5], [1.6, hy - 9]], hc, OUT); tri(g, [[1, hy - 8.8], [3.4, hy - 14.5], [4.6, hy - 8.4]], hc, OUT); }
     else if (st === "curly") { ell(g, -4, hy - 9.6, 3.2, 3, hc, OUT); ell(g, 4, hy - 9.6, 3.2, 3, hc, OUT); ell(g, 0, hy - 10.8, 3.6, 3.3, hc, OUT); }
     else if (st === "bun") { ell(g, 0, hy - 13, 3.6, 3.4, hc, OUT); ell(g, 0, hy - 9, 4.6, 2.5, hc, OUT); }
-    else if (st === "mohawk") {
-      tri(g, [[-1.8, hy - 8.6], [-0.2, hy - 15.5], [1.8, hy - 8.6]], hc, OUT);
-      tri(g, [[-4.2, hy - 8.4], [-3, hy - 12.4], [-1.6, hy - 8.8]], hc, OUT);
-    }
+    else if (st === "mohawk") { tri(g, [[-1.8, hy - 8.6], [-0.2, hy - 15.5], [1.8, hy - 8.6]], hc, OUT); tri(g, [[-4.2, hy - 8.4], [-3, hy - 12.4], [-1.6, hy - 8.8]], hc, OUT); }
   }
 
   // 配飾
-  if (acc === "glasses") {
-    ell(g, -ex, ey, 3.7, 3.9, null, "#3a3a55", 0.9);
-    ell(g, ex, ey, 3.7, 3.9, null, "#3a3a55", 0.9);
-    g.beginPath(); g.moveTo(-ex + 3.6, ey); g.lineTo(ex - 3.6, ey); g.lineWidth = 0.8; g.stroke();
-  }
-
-  if (acc === "phones") {
-    g.beginPath(); g.arc(0, hy - 1, 11.8, Math.PI * 1.04, Math.PI * 1.96); g.lineWidth = 1.7; g.strokeStyle = "#3a3a55"; g.stroke();
-    rrc(g, -13.4, hy - 3, 3.2, 6.4, 1.5, "#ff5a7a", OUT);
-    rrc(g, 10.2, hy - 3, 3.2, 6.4, 1.5, "#ff5a7a", OUT);
-  }
-
-  if (acc === "cap") {
-    g.beginPath(); g.ellipse(0, hy - 4.8, 10.4, 6.8, 0, Math.PI, 0); g.closePath();
-    g.fillStyle = "#ff4d6d"; g.fill(); g.lineWidth = 0.8; g.strokeStyle = OUT; g.stroke();
-    rrc(g, -2, hy - 5.4, 13.5, 2.8, 1.4, "#d63354", OUT);
-    disc(g, "#ffd24a", 0, hy - 11.2, 1.3);
-  }
-
-  if (acc === "bow") {
-    tri(g, [[6.4, hy - 9], [11.2, hy - 12.6], [11.2, hy - 5.6]], "#ff6fb1", OUT, 0.6);
-    tri(g, [[6.4, hy - 9], [1.6, hy - 12.6], [1.6, hy - 5.6]], "#ff6fb1, OUT, 0.6);
-    disc(g, "#ff3d94", 6.4, hy - 9, 1.5);
-  }
-
-  if (acc === "halo") {
-    g.globalAlpha = 0.35;
-    ell(g, 0, hy - 15.6, 6.8, 1.8, null, "#8ef0ff, 3.4);
-    g.globalAlpha = 1;
-    ell(g, 0, hy - 15.6, 6.8, 1.8, null, "#7fe6ff, 1.3);
-  }
-
+  if (acc === "glasses") { ell(g, -ex, ey, 3.7, 3.9, null, "#3a3a55", 0.9); ell(g, ex, ey, 3.7, 3.9, null, "#3a3a55", 0.9); g.beginPath(); g.moveTo(-ex + 3.6, ey); g.lineTo(ex - 3.6, ey); g.lineWidth = 0.8; g.stroke(); }
+  if (acc === "phones") { g.beginPath(); g.arc(0, hy - 1, 11.8, Math.PI * 1.04, Math.PI * 1.96); g.lineWidth = 1.7; g.strokeStyle = "#3a3a55"; g.stroke(); rrc(g, -13.4, hy - 3, 3.2, 6.4, 1.5, "#ff5a7a", OUT); rrc(g, 10.2, hy - 3, 3.2, 6.4, 1.5, "#ff5a7a", OUT); }
+  if (acc === "cap") { g.beginPath(); g.ellipse(0, hy - 4.8, 10.4, 6.8, 0, Math.PI, 0); g.closePath(); g.fillStyle = "#ff4d6d"; g.fill(); g.lineWidth = 0.8; g.strokeStyle = OUT; g.stroke(); rrc(g, -2, hy - 5.4, 13.5, 2.8, 1.4, "#d63354", OUT); disc(g, "#ffd24a", 0, hy - 11.2, 1.3); }
+  if (acc === "bow") { tri(g, [[6.4, hy - 9], [11.2, hy - 12.6], [11.2, hy - 5.6]], "#ff6fb1", OUT, 0.6); tri(g, [[6.4, hy - 9], [1.6, hy - 12.6], [1.6, hy - 5.6]], "#ff6fb1", OUT, 0.6); disc(g, "#ff3d94", 6.4, hy - 9, 1.5); }
+  if (acc === "halo") { g.globalAlpha = 0.35; ell(g, 0, hy - 15.6, 6.8, 1.8, null, "#8ef0ff", 3.4); g.globalAlpha = 1; ell(g, 0, hy - 15.6, 6.8, 1.8, null, "#7fe6ff", 1.3); }
   if (acc === "crown") {
-    g.beginPath();
-    [[-6.2, hy - 8.4], [-6.8, hy - 14.6], [-3.2, hy - 11.4], [0, hy - 16], [3.2, hy - 11.4], [6.8, hy - 14.6], [6.2, hy - 8.4]].forEach((p, i) => i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1]));
+    g.beginPath(); [[-6.2, hy - 8.4], [-6.8, hy - 14.6], [-3.2, hy - 11.4], [0, hy - 16], [3.2, hy - 11.4], [6.8, hy - 14.6], [6.2, hy - 8.4]].forEach((p, i) => i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1]));
     g.closePath(); g.fillStyle = "#ffd24a"; g.fill(); g.lineWidth = 0.8; g.strokeStyle = "#c98a1a"; g.stroke();
-    disc(g, "#ff4d6d", 0, hy - 11.2, 1.2);
-    disc(g, "#4db8ff", -3.6, hy - 10, 0.9);
-    disc(g, "#4db8ff", 3.6, hy - 10, 0.9);
+    disc(g, "#ff4d6d", 0, hy - 11.2, 1.2); disc(g, "#4db8ff", -3.6, hy - 10, 0.9); disc(g, "#4db8ff", 3.6, hy - 10, 0.9);
   }
-
   g.restore();
 }

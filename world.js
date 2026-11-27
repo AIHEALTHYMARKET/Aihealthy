@@ -8,14 +8,14 @@ import { shade, vivid, BREEDS } from "./cat.js";
 
 export const WW = 640, WH = 760, GY = 200;      // GY：花園整體往南移的距離
 const R_BODY = 5, DOOR_X = 320, HY = 160;
-const HW = [130, 150, 176, 200, 226, 252, 280], HH = [96, 104, 114, 124, 134, 144, 156];
+export const HW = [130, 150, 176, 200, 226, 252, 280], HH = [96, 104, 114, 124, 134, 144, 156];
 export const PLOT_COUNT = [6, 8, 10, 12, 14, 16, 18];
 export const PLOT_POS = Array.from({ length: 18 }, (_, i) => ({ x: 56 + (i % 6) * 52, y: 400 + GY + Math.floor(i / 6) * 46 }));
 const PAV = { x0: 456, y0: 24, x1: 626, y1: 140 };
 const PAD = { x0: 476, y0: 204, x1: 594, y1: 306 };
 const SPOTS = [{ x: 535, y: 248 }, { x: 535, y: 290 }];
 // 屋頂：每個房子等級一種造型（h＝屋頂高度）
-const ROOF = [
+export const ROOF = [
   { style: "gable", h: 16, col: "#7a4a2a" },
   { style: "gable", h: 22, col: "#b5432e", chim: 1 },
   { style: "hip", h: 28, col: "#5b6f8c", chim: 1 },
@@ -29,10 +29,10 @@ const C = c => new THREE.Color(vivid(c));
 
 /* ───────── 3D 積木：把很多小立體合併成一個 Mesh（頂點著色，效能好）───────── */
 const UB = new THREE.BoxGeometry(1, 1, 1), US = new THREE.SphereGeometry(1, 14, 10), UC = new THREE.CylinderGeometry(1, 1, 1, 16), UK = new THREE.ConeGeometry(1, 1, 16), UK4 = new THREE.ConeGeometry(1, 1, 4), UH = new THREE.SphereGeometry(1, 18, 8, 0, Math.PI * 2, 0, Math.PI / 2);
-const MAT = new THREE.MeshLambertMaterial({ vertexColors: true });
+export const MAT = new THREE.MeshLambertMaterial({ vertexColors: true });
 const MATG = new THREE.MeshLambertMaterial({ vertexColors: true, transparent: true, opacity: 0.42, depthWrite: false });
 const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler(), _p = new THREE.Vector3(), _s = new THREE.Vector3(), _n3 = new THREE.Matrix3(), _v = new THREE.Vector3(), DM = new THREE.Matrix4();
-class Bld {
+export class Bld {
   constructor(cen) { this.v = []; this.n = []; this.c = []; this.i = []; this.o = 0; this.cen = cen || [0, 0, 0]; }
   geo(g, col, x, y, z, sx, sy, sz, rx = 0, ry = 0, rz = 0) {
     _e.set(rx, ry, rz); _q.setFromEuler(_e); _m.compose(_p.set(x, y, z), _q, _s.set(sx, sy, sz)); _n3.getNormalMatrix(_m);
@@ -154,7 +154,7 @@ export const CAR_BY = Object.fromEntries(CARS.map(c => [c.id, c]));
 const DRV = { def: { v: 112, t: 3 }, car_bike: { v: 60, t: 2.8 }, car_scooter: { v: 88, t: 3.2 }, car_monster: { v: 92, t: 2.3 }, car_limo: { v: 98, t: 2.2 }, car_van: { v: 100, t: 2.6 }, car_sport: { v: 140, t: 3.3 }, car_ev: { v: 130, t: 3.3 }, car_super: { v: 152, t: 3.4 }, car_heli: { v: 130, t: 2.8 } };
 
 /* ───────── 3D 物品模型表：MODEL[id] = { w, h, mk } ───────── */
-const MODEL = {}, def = (id, w, h, fn) => { MODEL[id] = { w, h, mk: mk3(fn) }; };
+export const MODEL = {}, def = (id, w, h, fn) => { MODEL[id] = { w, h, mk: mk3(fn) }; };
 const BOOKS = ["#c33", "#3a6fd0", "#e8c15a", "#3a9e4d", "#8a4fc3"];
 const WHL = "#15181f";
 const wheel = (b, x, y, z, r, sign) => { b.geo(UC, WHL, x, y, z, r, 3.6, r, Math.PI / 2, 0, 0); b.geo(UC, "#aab3bf", x, y, z + sign * 1.9, r * 0.55, 0.6, r * 0.55, Math.PI / 2, 0, 0); };
@@ -332,7 +332,7 @@ const RIDE = { car_bike: { sx: -2, top: 10.6, k: 0.5 }, car_scooter: { sx: -3, t
 for (const [id, s] of Object.entries(CAR_SPEC)) { const y0 = s.wr * 0.7 + (s.lift || 0); RIDE[id] = s.open ? { sx: 3, top: y0 + s.bh + 4, k: 0.55 } : { sx: s.cx + s.cl * 0.2, top: y0 + 3.2, k: s.jeep ? 0.36 : s.bh >= 9 ? 0.32 : 0.3 }; }
 
 /* ───────── Q 版 3D 貓咪 ───────── */
-function buildCat(L) {
+export function buildCat(L) {
   const Bk = BREEDS[L.skin.breed] || BREEDS.tabby, bald = Bk.pat === "bald";
   const fur = vivid(L.fur?.color || L.skin.color || "#f3dcb4"), body = bald ? "#ffbdb2" : fur, pt = Bk.pat === "points" ? "#7b5742" : Bk.pat === "soft" ? "#a8958a" : null, paw = pt || body;
   const o = L.outfit, c1 = vivid(o.color), c2 = vivid(o.color2), hc = L.hair ? vivid(L.hair.color) : null, st = L.hair?.style, acc = L.acc?.kind;

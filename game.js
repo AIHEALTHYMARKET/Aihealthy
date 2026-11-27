@@ -1,10 +1,10 @@
 import { doc, getDoc, setDoc, addDoc, updateDoc, deleteDoc, collection, getDocs, query, where, serverTimestamp, increment, writeBatch } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
-import { createWorld, drawChar } from "./world.js";
+import { createWorld, drawChar, SLOTS } from "./world.js";
 
 /* ═════════ 設定（可自行調整）═════════ */
 // 安麗獎銜：順序即等級（0＝尚未取得獎銜）。請依實際制度增減。
 export const RANKS = ["新夥伴", "銀牌製作人", "銀牌", "紅寶石", "珍珠", "藍寶石", "翡翠", "鑽石", "執行鑽石", "雙鑽石", "三鑽石", "皇冠", "皇冠大使"];
-// 每 2 個獎銜升一級場景（新夥伴 = 0）
+// 每 2 個獎銜升一級辦公室地板配色（新夥伴 = 0）
 const sceneOf = r => r <= 0 ? 0 : Math.ceil(r / 2);
 const SCENES = [
   { name: "共享隔間", wall: "#9aa5b4", wall2: "#8794a6", floor: "#5b6677", floor2: "#505b6b", accent: "#e8c15a", desk: "#a8b0bd", deskD: "#8b94a3" },
@@ -113,7 +113,7 @@ function rankBonus() {
   if (rank <= (state.rankClaimed || 0)) return;
   let sum = 0; for (let r = (state.rankClaimed || 0) + 1; r <= rank; r++) sum += 100 * r;
   state.rankClaimed = rank; dirty = true;
-  award(sum, `晉升「${RANKS[rank]}」！場景升級為「${SCENES[sceneOf(rank)].name}」`);
+  award(sum, `晉升「${RANKS[rank]}」！辦公室升級為「${SCENES[sceneOf(rank)].name}」`);
 }
 export function onLessonComplete(id) {
   if (!state || !id || state.lessonAwarded[id]) return;
@@ -158,7 +158,7 @@ function popup(n) {
 // 直式舞台：由這裡建立畫面容器（不需要改 index.html）
 function ensureStage() {
   const st = document.querySelector("#view-game .game-stage"); if (!st || $("gTags")) return;
-  st.innerHTML = `<div class="g-view"><canvas id="gCanvas" width="96" height="160"></canvas><div id="gTags" class="g-tags"></div><div id="gWhere" class="g-where"></div></div><div id="gPrompt" class="g-prompt hidden"></div><div class="game-rank"><div class="bar"><i id="gRankBar"></i></div><span id="gNext"></span></div>`;
+  st.innerHTML = `<div class="g-view" id="gView"><canvas id="gCanvas" width="144" height="240"></canvas><div id="gTags" class="g-tags"></div><div id="gWhere" class="g-where"></div><div class="g-rot"><button type="button" data-rot="-1" aria-label="向左轉">⟲</button><button type="button" id="gCompass" aria-label="回到北方"><i>▲</i></button><button type="button" data-rot="1" aria-label="向右轉">⟳</button></div></div><div id="gPrompt" class="g-prompt hidden"></div><p class="g-hint">點地面走路・點發亮的物品進入學習・左右拖曳畫面可 360° 旋轉視角</p><div class="game-rank"><div class="bar"><i id="gRankBar"></i></div><span id="gNext"></span></div>`;
 }
 // 點物品上的「進入學習」：切到該專區並點開分類（沿用 app.js 原本的申請／進入流程）
 function openCat(id) {
@@ -174,7 +174,7 @@ function startLoop() {
   if (!world || worldCanvas !== c) {
     world?.stop(); worldCanvas = c;
     world = createWorld({
-      canvas: c, tagsEl: $("gTags"), whereEl: $("gWhere"), promptEl: $("gPrompt"), esc,
+      canvas: c, rootEl: $("gView"), tagsEl: $("gTags"), whereEl: $("gWhere"), promptEl: $("gPrompt"), esc,
       theme: () => { const lv = sceneOf(rank); return { ...SCENES[lv], lv, rank }; },
       look: () => look(state.equipped),
       cats: () => cats,
@@ -269,11 +269,11 @@ function paintTasks() {
     ${row(d.notes > 0, "寫學習筆記", `每個單元首次寫 10 字以上筆記 +5 coin（今天 ${d.notes} 則）`)}
     ${row(d.listenCoins >= 30, "專心收聽", `每播放 60 秒 +1 coin，每天最多 30（今天 ${d.listenCoins}/30）`)}
   </div>
-  <p class="eyebrow" style="margin:18px 0 6px">獎銜與場景</p><div class="g-ladder">${RANKS.map((n, i) => `<div class="g-rung${i === rank ? " now" : i < rank ? " past" : ""}"><span>${i <= rank ? "★" : "☆"}</span><b>${esc(n)}</b><small>${i === 0 || (i - 1) % 2 === 0 ? esc(SCENES[sceneOf(i)].name) : ""}${i ? "｜晉升獎勵 " + 100 * i + " coin" : ""}</small></div>`).join("")}</div>
-  <p class="form-hint">獎銜由管理員依實際達成狀況設定，設定後重新整理（↻）即會升級場景並發放晉升 coin。</p>`;
+  <p class="eyebrow" style="margin:18px 0 6px">獎銜與辦公室</p><div class="g-ladder">${RANKS.map((n, i) => `<div class="g-rung${i === rank ? " now" : i < rank ? " past" : ""}"><span>${i <= rank ? "★" : "☆"}</span><b>${esc(n)}</b><small>${i === 0 || (i - 1) % 2 === 0 ? esc(SCENES[sceneOf(i)].name) : ""}${i ? "｜晉升獎勵 " + 100 * i + " coin" : ""}</small></div>`).join("")}</div>
+  <p class="form-hint">獎銜由管理員依實際達成狀況設定，設定後重新整理（↻）即會升級辦公室並發放晉升 coin。</p>`;
 }
 
-/* ═════════ 管理員：獎勵、兌換紀錄、學員獎銜 ═════════ */
+/* ═════════ 管理員：場景配置、獎勵、兌換紀錄、學員獎銜 ═════════ */
 export async function renderAdmin() {
   const box = $("gameAdminBody"); if (!box || !admin) return;
   box.innerHTML = "<div class='empty-state'>載入中…</div>";
@@ -287,11 +287,17 @@ export async function renderAdmin() {
     const when = t => secs(t) ? new Date(secs(t) * 1000).toLocaleString("zh-TW", { hour12: false }) : "";
     const rankOpts = sel => RANKS.map((n, i) => `<option value="${i}" ${i === sel ? "selected" : ""}>${esc(n)}</option>`).join("");
     box.innerHTML = `
+    <div class="panel"><h3>場景配置</h3><p class="form-hint">指定每個學習分類要放在地圖上的哪個物品。選「自動」會依專區分配（營養課程→健身房／泡茶間／農場，MP3→辦公室／會議室／廁所）。</p>${cats.map(c => `<div class="member-row"><div><b>${esc(c.name)}</b><small>${c.type === "nutrition" ? "營養課程" : "MP3 聆聽學習"}</small></div><select class="g-rank-sel g-spot-sel" data-spot="${esc(c.id)}"><option value="">自動</option>${SLOTS.map(s => `<option value="${esc(s.key)}" ${c.spot === s.key ? "selected" : ""}>${esc(s.label)}</option>`).join("")}</select></div>`).join("") || "<div class='empty-state'>尚未建立分類。</div>"}</div>
     <div class="panel"><div class="panel-heading"><h3>兌換紀錄</h3><span class="new-badge">共 ${reqs.length} 筆</span></div><p class="form-hint">學員兌換後系統已自動扣除 coin 並標記為已兌換，這裡僅供你依紀錄實際寄送／提供獎勵。若需取消，可按「退回並退 coin」。</p>${recent.map(r => `<div class="member-row"><div><b>${esc(r.name || "學員")}　→　${esc(r.title)}</b><small>${esc(r.email || "")} · ${r.cost} coin · ${esc(when(r.requestedAt))}</small></div><div class="admin-actions"><span class="status-pill ${r.status === "fulfilled" ? "done" : ""}">${STATUS[r.status] || r.status}</span>${r.status === "fulfilled" ? `<button class="mini-btn danger" data-rej="${esc(r.id)}">退回並退 coin</button>` : ""}</div></div>`).join("") || "<div class='empty-state'>目前沒有兌換紀錄。</div>"}</div>
     <div class="admin-columns"><div class="panel"><h3>新增獎勵</h3><form id="rwForm" class="form-stack"><label>獎勵名稱<input id="rwTitle" required placeholder="例如：精美筆記本"></label><label>說明<input id="rwDesc" placeholder="選填"></label><label>所需 coin<input id="rwCost" type="number" min="0" required value="500"></label><label>需達成獎銜<select id="rwRank">${rankOpts(0)}</select></label><button class="btn btn-primary">新增獎勵</button></form></div>
     <div class="panel"><h3>獎勵清單</h3>${rws.map(r => `<div class="admin-item"><div><b>${esc(r.title)}</b><small>${r.cost} coin${r.rankRequired ? "｜需「" + esc(RANKS[r.rankRequired]) + "」" : ""}｜${r.active === false ? "已下架" : "上架中"}</small></div><div class="admin-actions"><button class="mini-btn" data-rwtoggle="${esc(r.id)}" data-on="${r.active === false ? 1 : 0}">${r.active === false ? "上架" : "下架"}</button><button class="mini-btn danger" data-rwdel="${esc(r.id)}">刪除</button></div></div>`).join("") || "<div class='empty-state'>尚未建立獎勵。</div>"}</div></div>
-    <div class="panel"><h3>學員獎銜</h3><p class="form-hint">選擇後立即儲存。學員重新整理後，場景會升級並獲得晉升 coin（每個獎銜只發一次）。</p>${users.map(u => `<div class="member-row"><div><b>${esc(u.name || "未提供名稱")}</b><small>${esc(u.email || "")}</small></div><select class="g-rank-sel" data-rankuid="${esc(u.id)}" data-email="${esc(u.email || "")}" data-name="${esc(u.name || "")}">${rankOpts(ranks[u.id] | 0)}</select></div>`).join("") || "<div class='empty-state'>還沒有學員。</div>"}</div>`;
+    <div class="panel"><h3>學員獎銜</h3><p class="form-hint">選擇後立即儲存。學員重新整理後，辦公室會升級並獲得晉升 coin（每個獎銜只發一次）。</p>${users.map(u => `<div class="member-row"><div><b>${esc(u.name || "未提供名稱")}</b><small>${esc(u.email || "")}</small></div><select class="g-rank-sel" data-rankuid="${esc(u.id)}" data-email="${esc(u.email || "")}" data-name="${esc(u.name || "")}">${rankOpts(ranks[u.id] | 0)}</select></div>`).join("") || "<div class='empty-state'>還沒有學員。</div>"}</div>`;
     const again = () => renderAdmin();
+    box.querySelectorAll("[data-spot]").forEach(s => s.onchange = () => run(async () => {
+      await updateDoc(doc(db, "categories", s.dataset.spot), { spot: s.value });
+      const c = cats.find(x => x.id === s.dataset.spot); if (c) c.spot = s.value;
+      world?.refresh();
+    }, "已更新場景配置"));
     box.querySelectorAll("[data-rej]").forEach(b => b.onclick = async () => {
       const r = reqs.find(x => x.id === b.dataset.rej); if (!r || r.status !== "fulfilled" || !confirm(`退回「${r.title}」並退還 ${r.cost} coin 給 ${r.name || r.email}？`)) return;
       await run(async () => {

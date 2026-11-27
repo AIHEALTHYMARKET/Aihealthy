@@ -1,15 +1,18 @@
-/* ═════════ 辦公室遊戲（直式）═════════ */
-.game-wrap{display:grid;grid-template-columns:minmax(0,380px) minmax(0,1fr);gap:16px;align-items:start}
+/* ═════════ 辦公室遊戲（直式、可 360° 旋轉）═════════ */
+.game-wrap{display:grid;grid-template-columns:minmax(0,400px) minmax(0,1fr);gap:16px;align-items:start}
 .game-stage{position:relative;background:#101827;border-radius:18px;padding:10px;box-shadow:var(--shadow);border:1px solid #ffffff14;overflow:hidden}
-.g-view{position:relative;overflow:hidden;border-radius:10px;background:#000}
-#gCanvas{width:100%;aspect-ratio:96/160;display:block;image-rendering:pixelated;image-rendering:crisp-edges;cursor:pointer;touch-action:manipulation}
-.g-tags{position:absolute;inset:0;pointer-events:none}
-.g-tag{position:absolute;transform:translate(-50%,-100%);white-space:nowrap;font-size:11px;font-weight:800;padding:3px 7px;border-radius:20px;line-height:1.2}
+.g-view{position:relative;overflow:hidden;border-radius:10px;background:#0b1220;width:min(100%,calc(68dvh*.6));margin:0 auto}
+#gCanvas{width:100%;aspect-ratio:144/240;display:block;image-rendering:pixelated;image-rendering:crisp-edges;cursor:pointer;touch-action:pan-y;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+.g-tags{position:absolute;inset:0;pointer-events:none;overflow:hidden}
+.g-tag{position:absolute;transform:translate(-50%,-100%);white-space:nowrap;font-size:11px;font-weight:800;padding:3px 7px;border-radius:20px;line-height:1.2;max-width:60%;overflow:hidden;text-overflow:ellipsis}
 .g-tag.obj{background:#f6d365;color:#172235;box-shadow:0 2px 6px #0006}
-.g-tag.exit{background:#17243acc;color:#fff;border:1px solid #ffffff40;font-size:10px}
 .g-where{position:absolute;left:6px;top:6px;background:#000a;color:#fff;font-size:11px;font-weight:800;padding:4px 9px;border-radius:20px;pointer-events:none}
+.g-rot{position:absolute;right:6px;top:6px;display:flex;gap:6px;align-items:center}
+.g-rot button{width:36px;height:36px;border-radius:50%;border:1px solid #ffffff44;background:#000a;color:#fff;font-size:18px;line-height:1;display:grid;place-items:center;padding:0}
+.g-rot button i{font-style:normal;font-size:13px;color:#ff8a7a;display:block;transition:transform .08s linear}
 .g-prompt{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:8px;background:#ffffff14;border:1px solid #ffffff22;color:#fff;border-radius:12px;padding:8px 10px;font-size:13px;font-weight:700;min-height:46px}
 .g-prompt span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.g-hint{margin:8px 2px 0;font-size:11px;color:#8f9bb0;line-height:1.5;text-align:center}
 .game-hud{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:10px}
 .coin-pill,.rank-pill,.streak-pill{display:inline-flex;align-items:center;gap:7px;font-size:12px;font-weight:800;color:#fff;background:#ffffff14;border:1px solid #ffffff22;border-radius:20px;padding:6px 11px}
 .coin-pill b{color:#f6d365;font-size:15px;font-variant-numeric:tabular-nums}
@@ -43,8 +46,9 @@
 .g-rung b{color:var(--ink);font-size:12.5px}.g-rung small{margin-left:auto;font-size:10px}
 .g-rung.past span{color:#c9a45e}.g-rung.now{background:#fbf2dc;color:#a17a36}.g-rung.now span{color:#c9a45e}
 .g-rank-sel{border:1px solid var(--line);background:var(--white);color:var(--ink);border-radius:9px;padding:8px;font-size:12px;max-width:140px}
+.g-spot-sel{max-width:190px}
 html[data-theme="dark"] .g-tab,html[data-theme="dark"] .g-slot{background:#172235;color:#a9b4c6}
 html[data-theme="dark"] .g-slot.active,html[data-theme="dark"] .g-rung.now{background:#2a2417;color:#e2c585;border-color:#44381f}
 html[data-theme="dark"] .g-task>span{background:#243249}
-@media(max-width:1050px){.game-wrap{grid-template-columns:1fr}.game-stage{max-width:400px;width:100%;margin:0 auto}}
-@media(max-width:760px){.g-grid{grid-template-columns:repeat(2,1fr)}.g-rank-sel{font-size:16px}.g-tag.obj{font-size:12px}}
+@media(max-width:1050px){.game-wrap{grid-template-columns:1fr}.game-stage{max-width:420px;width:100%;margin:0 auto}}
+@media(max-width:760px){.g-grid{grid-template-columns:repeat(2,1fr)}.g-rank-sel{font-size:16px}.g-tag.obj{font-size:12px}.g-rot button{width:40px;height:40px}}

@@ -1,5 +1,7 @@
-/* ═════════ 場景世界：直式畫面、點擊走動、物品進入學習 ═════════ */
-export const W = 96, H = 160;
+/* ═════════ 連續大地圖：可 360° 旋轉視角、房間之間直接走過去 ═════════
+   地圖是一整塊平面（480×440）：上排 廁所｜泡茶間｜會議室，中排 健身房｜辦公室｜圖書室，下排整片農場。
+   房間之間有門洞相通；點地面會自動找路走過去；左右拖曳畫面（或按 ⟲ ⟳）可繞著角色旋轉 360°。 */
+export const W = 144, H = 240;
 const rect = (g, c, x, y, w, h) => { g.fillStyle = c; g.fillRect(Math.round(x), Math.round(y), w, h); };
 
 /* ───────── 角色（腳底座標 fy；走路時換腳、可左右翻面）───────── */
@@ -42,152 +44,125 @@ export function drawChar(g, cx, fy, L, t, walk = false, face = 1) {
   g.restore();
 }
 
-/* ───────── 場景小工具 ───────── */
-const room = (g, wh, wall, wall2, floor, floor2, trim) => {
-  rect(g, wall, 0, 0, W, wh);
-  for (let x = 0; x < W; x += 12) rect(g, wall2, x, 0, 1, wh);
-  rect(g, floor, 0, wh, W, H - wh);
-  for (let y = wh, r = 0; y < H; y += 10, r++) for (let x = (r % 2) * 10; x < W; x += 20) rect(g, floor2, x, y, 10, 10);
-  rect(g, trim, 0, wh - 2, W, 2);
-};
-const door = (g, x, y, w, h) => { rect(g, "#4a3020", x - 1, y - 1, w + 2, h + 1); rect(g, "#8a5a3a", x, y, w, h); rect(g, "#6b4426", x + 2, y + 3, w - 4, h - 5); rect(g, "#e8c15a", x + w - 4, y + h / 2, 2, 2); };
-const mat = (g, x, y, w, h, t, c) => {
-  rect(g, c, x, y, w, h); const b = Math.floor(t / 300) % 2, cx = x + w / 2;
-  rect(g, "#fff", cx - 3, y + 3 + b, 7, 1); rect(g, "#fff", cx - 2, y + 4 + b, 5, 1); rect(g, "#fff", cx - 1, y + 5 + b, 3, 1); rect(g, "#fff", cx, y + 6 + b, 1, 1);
-};
+/* ───────── 物品圖（直立 billboard：b＝[x,y,w,h] 圖的範圍，圖的底部中央對齊地面位置）───────── */
 const BOOKS = ["#c33", "#3a6fd0", "#e8c15a", "#3a9e4d", "#8a4fc3"];
-
-/* ───────── 場景定義 ─────────
-   objs：x,y,w,h＝點擊範圍；sx,sy＝角色站立點；foot＝前後遮擋排序；slot＝可分配學習分類；link＝固定連到其他頁面
-   exits：走到站立點就切換場景 */
-const SC = {
-  office: {
-    name: "辦公室", wh: 70, spawn: [48, 118], entry: { tea: [14, 88], meeting: [82, 88], gym: [22, 138], farm: [74, 138] },
-    back(g, t, T) {
-      room(g, 70, T.wall, T.wall2, T.floor, T.floor2, T.accent);
-      if (T.lv > 0) {
-        const night = T.lv === 4;
-        rect(g, "#fff", 20, 3, 56, 22); rect(g, night ? "#0b1330" : "#8ed0f5", 22, 5, 52, 18);
-        if (night) { for (let i = 0; i < 10; i++) if ((i * 37 + Math.floor(t / 700)) % 4) rect(g, "#fff", 24 + (i * 13) % 48, 7 + (i * 7) % 8, 1, 1); }
-        else { const cx = 22 + ((t / 250 + 20) % 60) - 10; rect(g, "#fff", cx, 9, 9, 3); }
-        for (let i = 0; i < 7; i++) rect(g, night ? "#18223d" : "#6f8fb5", 22 + i * 8, 17 - (i * 5) % 6, 6, 6 + (i * 5) % 6);
-        rect(g, "#fff", 48, 5, 1, 18); rect(g, T.deskD, 20, 31, 56, 2);
-        for (let i = 0; i < Math.min(T.rank, 7); i++) { rect(g, "#f4c542", 24 + i * 7, 27, 3, 4); rect(g, "#a8801f", 24 + i * 7, 30, 3, 1); }
-        if (T.lv === 6) { rect(g, "#a3162f", 4, 0, 14, 62); rect(g, "#a3162f", 78, 0, 14, 62); }
-      } else { rect(g, "#7f8b9c", 0, 6, W, 56); [["#ffd86b", 24, 14], ["#ff9eb5", 40, 22], ["#9ee6ff", 60, 12], ["#b8f2b0", 74, 24]].forEach(([c, x, y]) => rect(g, c, x, y, 8, 8)); }
-    },
-    objs: [
-      { id: "board", label: "白板", slot: true, fit: "mp3", x: 22, y: 36, w: 24, h: 22, sx: 34, sy: 84, foot: 60,
-        draw: g => { rect(g, "#9aa3b0", 21, 35, 26, 24); rect(g, "#fff", 22, 36, 24, 22); rect(g, "#3a6fd0", 25, 40, 12, 1); rect(g, "#c33", 25, 44, 16, 1); rect(g, "#3a9e4d", 25, 48, 9, 1); } },
-      { id: "shelf", label: "閱讀書櫃", link: "reading", x: 52, y: 32, w: 22, h: 37, sx: 63, sy: 84, foot: 69,
-        draw: g => { rect(g, "#5a3a22", 52, 32, 22, 37); for (let r = 0; r < 4; r++) { rect(g, "#3a2616", 53, 41 + r * 8, 20, 1); for (let i = 0; i < 5; i++) rect(g, BOOKS[(r * 2 + i) % 5], 54 + i * 4, 34 + r * 8 + (i % 2), 3, 7 - (i % 2)); } } },
-      { id: "pc", label: "電腦", slot: true, fit: "mp3", x: 28, y: 70, w: 40, h: 42, sx: 48, sy: 122, foot: 110,
-        draw: (g, t, T) => {
-          rect(g, T.desk, 28, 92, 40, 5); rect(g, T.deskD, 30, 97, 36, 12);
-          rect(g, "#555d6e", 46, 88, 4, 4); rect(g, "#2a2f3c", 39, 72, 18, 16); rect(g, "#111826", 41, 74, 14, 12);
-          const cl = ["#7fe3a8", "#7fb8ff", "#ffd86b"];
-          for (let i = 0; i < 4; i++) rect(g, cl[(i + Math.floor(t / 800)) % 3], 42, 76 + i * 3, 3 + ((i * 7 + Math.floor(t / 400)) % 8), 1);
-        } },
-      { id: "notebook", label: "我的筆記", link: "notes", x: 6, y: 96, w: 18, h: 20, sx: 15, sy: 124, foot: 116,
-        draw: g => { rect(g, "#8f6a42", 7, 106, 16, 3); rect(g, "#6b4426", 9, 109, 2, 7); rect(g, "#6b4426", 19, 109, 2, 7); rect(g, "#c9a45e", 10, 101, 9, 5); rect(g, "#fff", 11, 102, 7, 1); } }
-    ],
-    exits: [
-      { to: "tea", label: "泡茶間", x: 3, y: 34, w: 15, h: 36, sx: 11, sy: 80, draw: g => door(g, 3, 34, 15, 36) },
-      { to: "meeting", label: "會議室", x: 78, y: 34, w: 15, h: 36, sx: 85, sy: 80, draw: g => door(g, 78, 34, 15, 36) },
-      { to: "gym", label: "健身房", x: 6, y: 142, w: 32, h: 18, sx: 22, sy: 150, draw: (g, t) => mat(g, 6, 146, 32, 12, t, "#3a6fd0") },
-      { to: "farm", label: "農場", x: 58, y: 142, w: 32, h: 18, sx: 74, sy: 150, draw: (g, t) => mat(g, 58, 146, 32, 12, t, "#3a9e4d") }
-    ]
-  },
-  meeting: {
-    name: "會議室", wh: 66, spawn: [48, 134], entry: { office: [48, 134] },
-    back(g, t) {
-      room(g, 66, "#cfd6e2", "#bfc7d6", "#6d7a8f", "#64718a", "#9aa5b4");
-      rect(g, "#2b3345", 60, 8, 28, 1); rect(g, "#e8c15a", 8, 10, 8, 10);
-    },
-    objs: [
-      { id: "screen", label: "投影幕", slot: true, fit: "mp3", x: 16, y: 14, w: 64, h: 34, sx: 48, sy: 80, foot: 66,
-        draw: (g, t) => { rect(g, "#555d6e", 15, 13, 66, 36); rect(g, "#fff", 17, 15, 62, 32); for (let i = 0; i < 6; i++) rect(g, ["#3a6fd0", "#e8c15a", "#3a9e4d"][i % 3], 22 + i * 9, 44 - (8 + ((i * 11 + Math.floor(t / 600)) % 20)), 6, 8 + ((i * 11 + Math.floor(t / 600)) % 20)); } },
-      { id: "table", label: "會議桌", slot: true, fit: "mp3", x: 18, y: 88, w: 60, h: 30, sx: 48, sy: 128, foot: 112,
-        draw: g => { for (let i = 0; i < 4; i++) rect(g, "#2b3345", 22 + i * 14, 90, 8, 6); rect(g, "#8a5a3a", 18, 96, 60, 12); rect(g, "#6b4426", 20, 108, 56, 3); for (let i = 0; i < 4; i++) rect(g, "#2b3345", 22 + i * 14, 114, 8, 6); rect(g, "#fff", 44, 99, 8, 5); } }
-    ],
-    exits: [{ to: "office", label: "辦公室", x: 34, y: 142, w: 28, h: 18, sx: 48, sy: 150, draw: (g, t) => mat(g, 34, 146, 28, 12, t, "#4a6fa5") }]
-  },
-  gym: {
-    name: "健身房", wh: 64, spawn: [48, 92], entry: { office: [48, 92] },
-    back(g) {
-      room(g, 64, "#2e3a4f", "#28334a", "#3d4656", "#373f4e", "#e8c15a");
-      rect(g, "#cfe0ee", 14, 18, 68, 30); rect(g, "#9fc0d8", 16, 20, 64, 26); rect(g, "#ffffff40", 20, 22, 10, 22);
-      rect(g, "#c33", 6, 24, 4, 12); rect(g, "#3a6fd0", 86, 24, 4, 12);
-    },
-    objs: [
-      { id: "treadmill", label: "跑步機", slot: true, fit: "nutrition", x: 10, y: 78, w: 30, h: 38, sx: 25, sy: 128, foot: 114,
-        draw: (g, t) => { rect(g, "#555", 14, 82, 3, 20); rect(g, "#555", 33, 82, 3, 20); rect(g, "#222", 12, 78, 26, 8); rect(g, "#7fe3a8", 14, 80, 10, 4); rect(g, "#222", 12, 100, 26, 10); rect(g, "#444", 14, 102, 22, 6); for (let i = 0; i < 5; i++) rect(g, "#777", 14 + ((i * 5 + Math.floor(t / 150)) % 21), 104, 2, 2); } },
-      { id: "weights", label: "啞鈴架", slot: true, fit: "nutrition", x: 56, y: 88, w: 30, h: 28, sx: 70, sy: 128, foot: 114,
-        draw: g => { rect(g, "#444", 56, 102, 30, 3); rect(g, "#444", 58, 105, 3, 10); rect(g, "#444", 82, 105, 3, 10); ["#c33", "#3a6fd0", "#e8c15a", "#3a9e4d", "#c33"].forEach((c, i) => { rect(g, "#999", 60 + i * 5, 96, 4, 1); rect(g, c, 59 + i * 5, 94, 2, 5); rect(g, c, 63 + i * 5, 94, 2, 5); }); } }
-    ],
-    exits: [{ to: "office", label: "辦公室", x: 40, y: 28, w: 16, h: 36, sx: 48, sy: 78, draw: g => door(g, 40, 28, 16, 36) }]
-  },
-  tea: {
-    name: "泡茶間", wh: 66, spawn: [48, 110], entry: { office: [82, 88], restroom: [14, 88] },
-    back(g) {
-      room(g, 66, "#d9cfb8", "#cfc3a8", "#a07a52", "#946d46", "#7a5a3a");
-      rect(g, "#f4efe2", 36, 14, 24, 32); rect(g, "#2b3345", 44, 20, 2, 20); rect(g, "#c33", 50, 36, 3, 3); rect(g, "#7a5a3a", 35, 13, 26, 1);
-    },
-    objs: [
-      { id: "teaset", label: "茶几", slot: true, fit: "nutrition", x: 26, y: 90, w: 44, h: 28, sx: 48, sy: 128, foot: 114,
-        draw: (g, t) => { rect(g, "#5c3a22", 26, 100, 44, 6); rect(g, "#3b2414", 30, 106, 4, 8); rect(g, "#3b2414", 62, 106, 4, 8); rect(g, "#2f6b5a", 42, 94, 10, 6); rect(g, "#2f6b5a", 52, 96, 3, 2); rect(g, "#f4f4f4", 32, 97, 4, 3); rect(g, "#f4f4f4", 60, 97, 4, 3); rect(g, "#ffffff90", 46, 90 - (Math.floor(t / 300) % 3), 1, 3); } },
-      { id: "dispenser", label: "飲水機", slot: true, fit: "nutrition", x: 62, y: 38, w: 20, h: 32, sx: 72, sy: 82, foot: 68,
-        draw: g => { rect(g, "#7fc4ff", 66, 38, 12, 12); rect(g, "#cfe3f0", 64, 50, 16, 18); rect(g, "#e44", 67, 54, 3, 2); rect(g, "#3a6fd0", 74, 54, 3, 2); rect(g, "#9aa3b0", 67, 62, 10, 2); } }
-    ],
-    exits: [
-      { to: "office", label: "辦公室", x: 78, y: 34, w: 15, h: 36, sx: 85, sy: 80, draw: g => door(g, 78, 34, 15, 36) },
-      { to: "restroom", label: "廁所", x: 3, y: 34, w: 15, h: 36, sx: 11, sy: 80, draw: g => door(g, 3, 34, 15, 36) }
-    ]
-  },
-  restroom: {
-    name: "廁所", wh: 62, spawn: [48, 110], entry: { tea: [82, 88] },
-    back(g) { room(g, 62, "#cfe7ee", "#bddbe4", "#e6eef2", "#d6e2e8", "#8fb8c8"); },
-    objs: [
-      { id: "mirror", label: "洗手台鏡子", slot: true, fit: "mp3", x: 24, y: 16, w: 32, h: 46, sx: 40, sy: 80, foot: 62,
-        draw: g => { rect(g, "#8a97a8", 25, 15, 30, 34); rect(g, "#9fd0e8", 27, 17, 26, 30); rect(g, "#ffffff60", 30, 19, 5, 18); rect(g, "#fff", 26, 50, 28, 10); rect(g, "#c8d4dc", 28, 52, 24, 4); rect(g, "#9aa3b0", 39, 46, 2, 5); } },
-      { id: "rack", label: "馬桶旁書報架", slot: true, fit: "mp3", x: 58, y: 68, w: 30, h: 32, sx: 68, sy: 110, foot: 98,
-        draw: g => { rect(g, "#fff", 60, 68, 14, 8); rect(g, "#dfe6ec", 60, 76, 14, 18); rect(g, "#fff", 62, 88, 10, 8); rect(g, "#a77c4a", 78, 84, 9, 14); ["#c33", "#3a6fd0", "#e8c15a"].forEach((c, i) => rect(g, c, 79, 85 + i * 4, 7, 3)); } }
-    ],
-    exits: [{ to: "tea", label: "泡茶間", x: 78, y: 32, w: 15, h: 36, sx: 85, sy: 80, draw: g => door(g, 78, 32, 15, 36) }]
-  },
-  farm: {
-    name: "農場", wh: 58, spawn: [48, 130], entry: { office: [48, 134] },
-    back(g, t) {
-      rect(g, "#8ed0f5", 0, 0, W, 58); const cx = ((t / 200 + 40) % 120) - 20; rect(g, "#fff", cx, 12, 14, 4); rect(g, "#fff", cx + 3, 10, 8, 3);
-      rect(g, "#7cc27a", 0, 44, W, 14); rect(g, "#8fd08c", 10, 40, 36, 6); rect(g, "#6dbb5a", 0, 58, W, 102);
-      for (let i = 0; i < 40; i++) rect(g, "#5aa84a", (i * 37) % W, 62 + (i * 23) % 96, 2, 1);
-      rect(g, "#c9a56a", 38, 58, 20, 102); rect(g, "#a67c4a", 0, 60, W, 2); for (let x = 2; x < W; x += 12) rect(g, "#a67c4a", x, 56, 2, 8);
-    },
-    objs: [
-      { id: "barn", label: "穀倉", slot: true, fit: "nutrition", x: 50, y: 24, w: 40, h: 40, sx: 70, sy: 76, foot: 62,
-        draw: g => { rect(g, "#7a1f12", 50, 26, 40, 10); rect(g, "#b5331f", 52, 34, 36, 28); rect(g, "#fff", 64, 44, 12, 18); rect(g, "#b5331f", 65, 46, 10, 1); rect(g, "#b5331f", 69, 44, 2, 18); rect(g, "#fff", 66, 36, 8, 5); } },
-      { id: "garden", label: "菜園", slot: true, fit: "nutrition", x: 8, y: 88, w: 38, h: 28, sx: 27, sy: 128, foot: 116,
-        draw: g => { rect(g, "#6b4a2a", 8, 92, 38, 24); for (let r = 0; r < 3; r++) for (let i = 0; i < 6; i++) { rect(g, "#3a9e4d", 11 + i * 6, 95 + r * 7, 3, 4); if ((i + r) % 3 === 0) rect(g, "#e8523a", 12 + i * 6, 97 + r * 7, 2, 2); } } },
-      { id: "windmill", label: "風車", slot: true, fit: "nutrition", x: 4, y: 14, w: 24, h: 48, sx: 16, sy: 76, foot: 60,
-        draw: (g, t) => { rect(g, "#c9b99a", 12, 56, 8, 4); rect(g, "#e8e0d0", 13, 30, 6, 28); const a = t / 500; for (let k = 0; k < 4; k++) for (let s = 2; s <= 11; s++) rect(g, "#fff", 15 + Math.cos(a + k * Math.PI / 2) * s, 27 + Math.sin(a + k * Math.PI / 2) * s, 2, 2); rect(g, "#555", 15, 26, 3, 3); } }
-    ],
-    exits: [{ to: "office", label: "回辦公室", x: 34, y: 142, w: 28, h: 18, sx: 48, sy: 150, draw: (g, t) => mat(g, 34, 146, 28, 12, t, "#8a6a3a") }]
-  }
+const ART = {
+  board: { b: [22, 36, 24, 22], draw: g => { rect(g, "#9aa3b0", 21, 35, 26, 24); rect(g, "#fff", 22, 36, 24, 22); rect(g, "#3a6fd0", 25, 40, 12, 1); rect(g, "#c33", 25, 44, 16, 1); rect(g, "#3a9e4d", 25, 48, 9, 1); } },
+  shelf: { b: [52, 32, 22, 37], draw: g => { rect(g, "#5a3a22", 52, 32, 22, 37); for (let r = 0; r < 4; r++) { rect(g, "#3a2616", 53, 41 + r * 8, 20, 1); for (let i = 0; i < 5; i++) rect(g, BOOKS[(r * 2 + i) % 5], 54 + i * 4, 34 + r * 8 + (i % 2), 3, 7 - (i % 2)); } } },
+  pc: { b: [28, 70, 40, 42], draw: (g, t, T) => {
+    rect(g, T.desk, 28, 92, 40, 5); rect(g, T.deskD, 30, 97, 36, 12);
+    rect(g, "#555d6e", 46, 88, 4, 4); rect(g, "#2a2f3c", 39, 72, 18, 16); rect(g, "#111826", 41, 74, 14, 12);
+    const cl = ["#7fe3a8", "#7fb8ff", "#ffd86b"];
+    for (let i = 0; i < 4; i++) rect(g, cl[(i + Math.floor(t / 800)) % 3], 42, 76 + i * 3, 3 + ((i * 7 + Math.floor(t / 400)) % 8), 1);
+  } },
+  notebook: { b: [6, 96, 18, 20], draw: g => { rect(g, "#8f6a42", 7, 106, 16, 3); rect(g, "#6b4426", 9, 109, 2, 7); rect(g, "#6b4426", 19, 109, 2, 7); rect(g, "#c9a45e", 10, 101, 9, 5); rect(g, "#fff", 11, 102, 7, 1); } },
+  screen: { b: [16, 14, 64, 34], draw: (g, t) => { rect(g, "#555d6e", 15, 13, 66, 36); rect(g, "#fff", 17, 15, 62, 32); for (let i = 0; i < 6; i++) { const hh = 8 + ((i * 11 + Math.floor(t / 600)) % 20); rect(g, ["#3a6fd0", "#e8c15a", "#3a9e4d"][i % 3], 22 + i * 9, 44 - hh, 6, hh); } } },
+  table: { b: [18, 88, 60, 30], draw: g => { for (let i = 0; i < 4; i++) rect(g, "#2b3345", 22 + i * 14, 90, 8, 6); rect(g, "#8a5a3a", 18, 96, 60, 12); rect(g, "#6b4426", 20, 108, 56, 3); for (let i = 0; i < 4; i++) rect(g, "#2b3345", 22 + i * 14, 114, 8, 6); rect(g, "#fff", 44, 99, 8, 5); } },
+  treadmill: { b: [10, 78, 30, 38], draw: (g, t) => { rect(g, "#555", 14, 82, 3, 20); rect(g, "#555", 33, 82, 3, 20); rect(g, "#222", 12, 78, 26, 8); rect(g, "#7fe3a8", 14, 80, 10, 4); rect(g, "#222", 12, 100, 26, 10); rect(g, "#444", 14, 102, 22, 6); for (let i = 0; i < 5; i++) rect(g, "#777", 14 + ((i * 5 + Math.floor(t / 150)) % 21), 104, 2, 2); } },
+  weights: { b: [56, 88, 30, 28], draw: g => { rect(g, "#444", 56, 102, 30, 3); rect(g, "#444", 58, 105, 3, 10); rect(g, "#444", 82, 105, 3, 10); ["#c33", "#3a6fd0", "#e8c15a", "#3a9e4d", "#c33"].forEach((c, i) => { rect(g, "#999", 60 + i * 5, 96, 4, 1); rect(g, c, 59 + i * 5, 94, 2, 5); rect(g, c, 63 + i * 5, 94, 2, 5); }); } },
+  teaset: { b: [26, 90, 44, 28], draw: (g, t) => { rect(g, "#5c3a22", 26, 100, 44, 6); rect(g, "#3b2414", 30, 106, 4, 8); rect(g, "#3b2414", 62, 106, 4, 8); rect(g, "#2f6b5a", 42, 94, 10, 6); rect(g, "#2f6b5a", 52, 96, 3, 2); rect(g, "#f4f4f4", 32, 97, 4, 3); rect(g, "#f4f4f4", 60, 97, 4, 3); rect(g, "#ffffff90", 46, 90 - (Math.floor(t / 300) % 3), 1, 3); } },
+  dispenser: { b: [62, 38, 20, 32], draw: g => { rect(g, "#7fc4ff", 66, 38, 12, 12); rect(g, "#cfe3f0", 64, 50, 16, 18); rect(g, "#e44", 67, 54, 3, 2); rect(g, "#3a6fd0", 74, 54, 3, 2); rect(g, "#9aa3b0", 67, 62, 10, 2); } },
+  mirror: { b: [24, 16, 32, 46], draw: g => { rect(g, "#8a97a8", 25, 15, 30, 34); rect(g, "#9fd0e8", 27, 17, 26, 30); rect(g, "#ffffff60", 30, 19, 5, 18); rect(g, "#fff", 26, 50, 28, 10); rect(g, "#c8d4dc", 28, 52, 24, 4); rect(g, "#9aa3b0", 39, 46, 2, 5); } },
+  rack: { b: [58, 68, 30, 32], draw: g => { rect(g, "#fff", 60, 68, 14, 8); rect(g, "#dfe6ec", 60, 76, 14, 18); rect(g, "#fff", 62, 88, 10, 8); rect(g, "#a77c4a", 78, 84, 9, 14); ["#c33", "#3a6fd0", "#e8c15a"].forEach((c, i) => rect(g, c, 79, 85 + i * 4, 7, 3)); } },
+  barn: { b: [50, 24, 40, 40], draw: g => { rect(g, "#7a1f12", 50, 26, 40, 10); rect(g, "#b5331f", 52, 34, 36, 28); rect(g, "#fff", 64, 44, 12, 18); rect(g, "#b5331f", 65, 46, 10, 1); rect(g, "#b5331f", 69, 44, 2, 18); rect(g, "#fff", 66, 36, 8, 5); } },
+  garden: { b: [8, 88, 38, 28], draw: g => { rect(g, "#6b4a2a", 8, 92, 38, 24); for (let r = 0; r < 3; r++) for (let i = 0; i < 6; i++) { rect(g, "#3a9e4d", 11 + i * 6, 95 + r * 7, 3, 4); if ((i + r) % 3 === 0) rect(g, "#e8523a", 12 + i * 6, 97 + r * 7, 2, 2); } } },
+  windmill: { b: [4, 14, 24, 48], draw: (g, t) => { rect(g, "#c9b99a", 12, 56, 8, 4); rect(g, "#e8e0d0", 13, 30, 6, 28); const a = t / 500; for (let k = 0; k < 4; k++) for (let s = 2; s <= 11; s++) rect(g, "#fff", 15 + Math.cos(a + k * Math.PI / 2) * s, 27 + Math.sin(a + k * Math.PI / 2) * s, 2, 2); rect(g, "#555", 15, 26, 3, 3); } }
 };
-export const SLOTS = [];
-for (const [id, s] of Object.entries(SC)) {
-  s.id = id;
-  s.objs.forEach(o => { if (o.slot) { o.key = id + ":" + o.id; SLOTS.push({ key: o.key, label: s.name + "・" + o.label, fit: o.fit }); } });
+
+/* ───────── 地圖：房間、牆、門 ─────────
+   O(房間, id, 名稱, 類型, 地面位置[x,y], 站立點[x,y], 佔地[寬,深])
+   slot＝可分配學習分類；link＝固定連到其他頁面 */
+export const ROOMS = [
+  { id: "restroom", name: "廁所", x: 0, y: 0, w: 160, h: 140, f: "#e6eef2", f2: "#d6e2e8" },
+  { id: "tea", name: "泡茶間", x: 160, y: 0, w: 160, h: 140, f: "#a07a52", f2: "#946d46" },
+  { id: "meeting", name: "會議室", x: 320, y: 0, w: 160, h: 140, f: "#6d7a8f", f2: "#64718a" },
+  { id: "gym", name: "健身房", x: 0, y: 140, w: 160, h: 140, f: "#3d4656", f2: "#373f4e" },
+  { id: "office", name: "辦公室", x: 160, y: 140, w: 160, h: 140, f: null, f2: null },
+  { id: "library", name: "圖書室", x: 320, y: 140, w: 160, h: 140, f: "#7a3b3b", f2: "#6e3434" },
+  { id: "farm", name: "農場", x: 0, y: 280, w: 480, h: 160, f: "#6dbb5a", f2: "#64b152" }
+];
+const RN = Object.fromEntries(ROOMS.map(r => [r.id, r.name]));
+const O = (room, id, label, kind, foot, stand, fp) => ({ room, id, label, key: room + ":" + id, ...kind, fx: foot[0], fy: foot[1], sx: stand[0], sy: stand[1], fw: fp[0], fh: fp[1] });
+const OBJS = [
+  O("office", "board", "白板", { slot: 1, fit: "mp3" }, [200, 176], [200, 196], [22, 6]),
+  O("office", "pc", "電腦", { slot: 1, fit: "mp3" }, [240, 236], [240, 254], [36, 8]),
+  O("meeting", "screen", "投影幕", { slot: 1, fit: "mp3" }, [400, 34], [400, 56], [60, 6]),
+  O("meeting", "table", "會議桌", { slot: 1, fit: "mp3" }, [400, 92], [400, 116], [56, 18]),
+  O("gym", "treadmill", "跑步機", { slot: 1, fit: "nutrition" }, [40, 200], [40, 224], [28, 16]),
+  O("gym", "weights", "啞鈴架", { slot: 1, fit: "nutrition" }, [118, 222], [118, 242], [28, 10]),
+  O("tea", "teaset", "茶几", { slot: 1, fit: "nutrition" }, [240, 92], [240, 114], [40, 10]),
+  O("tea", "dispenser", "飲水機", { slot: 1, fit: "nutrition" }, [290, 34], [290, 54], [16, 8]),
+  O("restroom", "mirror", "洗手台鏡子", { slot: 1, fit: "mp3" }, [40, 30], [40, 52], [28, 6]),
+  O("restroom", "rack", "馬桶旁書報架", { slot: 1, fit: "mp3" }, [120, 70], [120, 90], [26, 10]),
+  O("farm", "barn", "穀倉", { slot: 1, fit: "nutrition" }, [400, 336], [400, 358], [36, 10]),
+  O("farm", "garden", "菜園", { slot: 1, fit: "nutrition" }, [80, 396], [80, 420], [34, 14]),
+  O("farm", "windmill", "風車", { slot: 1, fit: "nutrition" }, [240, 352], [240, 374], [8, 6]),
+  O("office", "notebook", "我的筆記", { link: "notes" }, [292, 214], [292, 236], [14, 8]),
+  O("library", "shelf", "閱讀書櫃", { link: "reading" }, [400, 176], [400, 198], [22, 8])
+];
+OBJS.forEach(ob => { const a = ART[ob.id]; ob.art = a; ob.w = a.b[2]; ob.h = a.b[3]; ob.ax = a.b[0] + a.b[2] / 2; ob.ay = a.b[1] + a.b[3]; });
+export const SLOTS = OBJS.filter(ob => ob.slot).map(ob => ({ key: ob.key, label: RN[ob.room] + "・" + ob.label, fit: ob.fit }));
+
+const WW = 480, WH = 440, R_BODY = 5;
+const walls = [];
+function seg(x0, y0, x1, y1, fence) {
+  const horiz = x1 - x0 >= y1 - y0, len = horiz ? x1 - x0 : y1 - y0, n = Math.max(1, Math.ceil(len / 30));
+  for (let i = 0; i < n; i++) {
+    const a = len * i / n, b = len * (i + 1) / n;
+    const s = horiz ? { x0: x0 + a, x1: x0 + b, y0, y1 } : { x0, x1, y0: y0 + a, y1: y0 + b };
+    s.fence = fence; s.h = fence ? 7 : 16; s.cx = (s.x0 + s.x1) / 2; s.cy = (s.y0 + s.y1) / 2; walls.push(s);
+  }
+}
+function hwall(y, xa, xb, gaps, fence) { let a = xa; for (const [g0, g1] of gaps) { if (g0 > a) seg(a, y - 3, g0, y + 3, fence); a = g1; } if (a < xb) seg(a, y - 3, xb, y + 3, fence); }
+function vwall(x, ya, yb, gaps, fence) { let a = ya; for (const [g0, g1] of gaps) { if (g0 > a) seg(x - 3, a, x + 3, g0, fence); a = g1; } if (a < yb) seg(x - 3, a, x + 3, yb, fence); }
+hwall(0, 0, 480, []); vwall(0, 0, 280, []); vwall(480, 0, 280, []);
+vwall(160, 0, 280, [[50, 90], [190, 230]]); vwall(320, 0, 280, [[50, 90], [190, 230]]);   // 房間之間的門洞
+hwall(140, 0, 480, [[60, 100], [220, 260], [380, 420]]);
+hwall(280, 0, 480, [[60, 100], [220, 260], [380, 420]]);                                   // 通往農場的三個出口
+vwall(0, 280, 440, [], true); vwall(480, 280, 440, [], true); hwall(440, 0, 480, [], true); // 農場圍籬
+
+const solids = OBJS.map(ob => [ob.fx - ob.fw / 2, ob.fy - ob.fh, ob.fx + ob.fw / 2, ob.fy + 2]);
+function blocked(x, y) {
+  if (x < 8 || x > WW - 8 || y < 8 || y > WH - 8) return true;
+  for (const w of walls) if (x > w.x0 - R_BODY && x < w.x1 + R_BODY && y > w.y0 - R_BODY && y < w.y1 + R_BODY) return true;
+  for (const s of solids) if (x > s[0] - R_BODY && x < s[2] + R_BODY && y > s[1] - R_BODY && y < s[3] + R_BODY) return true;
+  return false;
+}
+// 尋路格（地圖是靜態的，只算一次）
+const CS = 6, GW = Math.ceil(WW / CS), GH = Math.ceil(WH / CS), grid = new Uint8Array(GW * GH);
+for (let j = 0; j < GH; j++) for (let i = 0; i < GW; i++) grid[j * GW + i] = blocked(i * CS + CS / 2, j * CS + CS / 2) ? 1 : 0;
+const los = (a, b) => { const d = Math.hypot(b.x - a.x, b.y - a.y), n = Math.ceil(d / 3); for (let i = 1; i < n; i++) if (blocked(a.x + (b.x - a.x) * i / n, a.y + (b.y - a.y) * i / n)) return false; return true; };
+function findPath(sx, sy, tx, ty) {
+  const ci = v => Math.max(0, Math.min(GW - 1, Math.floor(v / CS))), cj = v => Math.max(0, Math.min(GH - 1, Math.floor(v / CS)));
+  const s = cj(sy) * GW + ci(sx), prev = new Int32Array(GW * GH).fill(-2), q = [s]; prev[s] = -1;
+  const ok = (i, j) => i >= 0 && j >= 0 && i < GW && j < GH && !grid[j * GW + i];
+  let best = s, bd = Infinity;
+  for (let h = 0; h < q.length; h++) {
+    const k = q[h], i = k % GW, j = (k / GW) | 0, cx = i * CS + CS / 2, cy = j * CS + CS / 2, d = Math.hypot(cx - tx, cy - ty);
+    if (d < bd - 0.01) { bd = d; best = k; }
+    for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
+      if (!di && !dj) continue;
+      const ni = i + di, nj = j + dj, nk = nj * GW + ni;
+      if (!ok(ni, nj) || prev[nk] !== -2) continue;
+      if (di && dj && !(ok(i + di, j) && ok(i, j + dj))) continue;     // 不切牆角
+      prev[nk] = k; q.push(nk);
+    }
+  }
+  const pts = []; for (let k = best; k !== -1; k = prev[k]) pts.push({ x: (k % GW) * CS + CS / 2, y: ((k / GW) | 0) * CS + CS / 2 });
+  pts.reverse(); pts[0] = { x: sx, y: sy };
+  if (!blocked(tx, ty) && ci(tx) === (best % GW) && cj(ty) === ((best / GW) | 0)) pts.push({ x: tx, y: ty });
+  const out = []; let a = pts[0], i = 0;                              // 拉直路線
+  while (i < pts.length - 1) { let j = pts.length - 1; while (j > i + 1 && !los(a, pts[j])) j--; out.push(pts[j]); a = pts[j]; i = j; }
+  return out;
 }
 
 /* ───────── 世界引擎 ───────── */
 export function createWorld(o) {
   const c = o.canvas, g = c.getContext("2d"); g.imageSmoothingEnabled = false;
-  const T0 = Date.now(), SPEED = 40;
-  let sc = SC.office, pos = { x: SC.office.spawn[0], y: SC.office.spawn[1] }, tgt = null, act = null, face = 1;
-  let raf = 0, last = 0, fade = 0, near = null, map = {};
+  const T0 = Date.now(), SPEED = 55, CX = W / 2, CY = H * 0.62, K = 0.65;
+  let pos = { x: 240, y: 206 }, path = [], face = 1, raf = 0, last = 0, near = null, map = {}, ang = 0, angT = 0, roomId = "", chips = [], drag = null;
 
-  // 把學習分類放進場景物品：先用管理員指定的 spot，其餘依專區自動分配（營養→農場／泡茶間／健身房，MP3→辦公室／會議室／廁所）
+  // 把學習分類放進場景物品：先用管理員指定的 spot，其餘依專區自動分配（營養→健身房／泡茶間／農場，MP3→辦公室／會議室／廁所）
   function assign() {
     const cats = o.cats(); map = {}; const used = new Set();
     cats.forEach(cat => { if (cat.spot && SLOTS.some(s => s.key === cat.spot) && !map[cat.spot]) { map[cat.spot] = cat; used.add(cat.id); } });
@@ -200,12 +175,9 @@ export function createWorld(o) {
     const cat = map[ob.key]; if (!cat) return null;
     return { name: cat.name, lock: !o.allowed(cat), go: () => o.openCat(cat.id), btn: "進入學習" };
   };
-  const hit = (r, x, y) => x >= r.x - 2 && x <= r.x + r.w + 2 && y >= r.y - 2 && y <= r.y + r.h + 2;
-  const chip = (x, y, text, cls) => `<span class="g-tag ${cls}" style="left:${x / W * 100}%;top:${y / H * 100}%">${o.esc(text)}</span>`;
   function tags() {
-    o.tagsEl.innerHTML = sc.objs.map(ob => [ob, info(ob)]).filter(x => x[1]).map(([ob, i]) => chip(ob.x + ob.w / 2, ob.y - 9, (i.lock ? "🔒 " : "") + i.name, "obj")).join("")
-      + sc.exits.map(ex => chip(ex.x + ex.w / 2, ex.y - 2, "→ " + ex.label, "exit")).join("");
-    o.whereEl.textContent = "📍 " + sc.name;
+    o.tagsEl.innerHTML = ""; chips = [];
+    OBJS.forEach(ob => { const i = info(ob); if (!i) return; const el = document.createElement("span"); el.className = "g-tag obj"; el.textContent = (i.lock ? "🔒 " : "") + i.name; o.tagsEl.appendChild(el); chips.push({ ob, el }); });
   }
   function prompt() {
     const p = o.promptEl, i = near && info(near);
@@ -213,20 +185,39 @@ export function createWorld(o) {
     p.innerHTML = `<span>${i.lock ? "🔒 " : ""}${o.esc(i.name)}</span><button class="btn btn-primary btn-small">${i.lock ? "申請進入" : i.btn}</button>`;
     p.classList.remove("hidden"); p.querySelector("button").onclick = () => i.go();
   }
-  const clamp = (x, y) => [Math.max(8, Math.min(88, x)), Math.max(sc.wh + 10, Math.min(150, y))];
-  function walk(x, y, cb) { [x, y] = clamp(x, y); tgt = { x, y }; act = cb || null; if (near) { near = null; prompt(); } }
-  function go(id) {
-    const from = sc.id; sc = SC[id]; const e = sc.entry[from] || sc.spawn;
-    pos = { x: e[0], y: e[1] }; tgt = null; act = null; near = null; fade = 1; tags(); prompt();
-  }
-  c.onclick = e => {
+  const roomAt = (x, y) => ROOMS.find(r => x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h) || ROOMS[4];
+  const walkTo = (x, y) => { path = findPath(pos.x, pos.y, x, y); if (near) { near = null; prompt(); } };
+
+  /* 操作：點一下＝走過去；左右拖曳＝旋轉視角 */
+  c.style.touchAction = "pan-y";
+  c.addEventListener("pointerdown", e => { drag = { x: e.clientX, a: angT, moved: false }; try { c.setPointerCapture(e.pointerId); } catch (_) { /* 忽略 */ } });
+  c.addEventListener("pointermove", e => {
+    if (!drag) return; const dx = e.clientX - drag.x;
+    if (Math.abs(dx) > 6) drag.moved = true;
+    if (drag.moved) angT = drag.a - dx * 0.012;
+  });
+  c.addEventListener("pointercancel", () => { drag = null; });
+  c.addEventListener("pointerup", e => { const d = drag; drag = null; if (d && !d.moved) tap(e); });
+  function tap(e) {
     const r = c.getBoundingClientRect(), x = (e.clientX - r.left) / r.width * W, y = (e.clientY - r.top) / r.height * H;
-    const ob = [...sc.objs].reverse().find(b => info(b) && hit(b, x, y));
-    if (ob) { if (near === ob) info(ob).go(); else walk(ob.sx, ob.sy); return; }
-    const ex = sc.exits.find(b => hit(b, x, y));
-    if (ex) { walk(ex.sx, ex.sy, () => go(ex.to)); return; }
-    walk(x, y);
-  };
+    const cs = Math.cos(ang), sn = Math.sin(ang);
+    const P = (wx, wy) => { const dx = wx - pos.x, dy = wy - pos.y; return [CX + dx * cs + dy * sn, CY + (-dx * sn + dy * cs) * K]; };
+    let pick = null, pd = 1e9;
+    for (const ob of OBJS) {
+      if (!info(ob)) continue; const [sx, sy] = P(ob.fx, ob.fy);
+      if (x >= sx - ob.w / 2 - 3 && x <= sx + ob.w / 2 + 3 && y >= sy - ob.h - 3 && y <= sy + 4) { const d = Math.hypot(x - sx, y - sy + ob.h / 2); if (d < pd) { pd = d; pick = ob; } }
+    }
+    if (pick) { if (near === pick) info(pick).go(); else walkTo(pick.sx, pick.sy); return; }
+    const rx = x - CX, ry = (y - CY) / K;
+    walkTo(pos.x + rx * cs - ry * sn, pos.y + rx * sn + ry * cs);
+  }
+  const root = o.rootEl || c.parentElement;
+  root.querySelectorAll("[data-rot]").forEach(b => b.onclick = () => { angT += Number(b.dataset.rot) * Math.PI / 6; });
+  const compass = root.querySelector("#gCompass");
+  if (compass) compass.onclick = () => { angT = Math.round(angT / (2 * Math.PI)) * 2 * Math.PI; };
+
+  const poly = (pts, fill) => { g.beginPath(); pts.forEach((p, i) => i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1])); g.closePath(); g.fillStyle = fill; g.strokeStyle = fill; g.lineWidth = 1; g.fill(); g.stroke(); };
+  const SIDE = ["#6e798d", "#7c879b", "#95a0b3", "#aab4c4"], FSIDE = ["#7a5a34", "#8a6a3e", "#9a7a4a", "#b08a52"];
 
   function frame(now) {
     if (!c.offsetParent) { raf = 0; return; }       // 畫面被隱藏時停止
@@ -234,24 +225,61 @@ export function createWorld(o) {
     if (now - last < 33) return;
     const dt = Math.min(0.06, (now - last) / 1000); last = now;
     const t = Date.now() - T0, T = o.theme();
-    if (tgt) {
-      const dx = tgt.x - pos.x, dy = tgt.y - pos.y, d = Math.hypot(dx, dy), step = SPEED * dt;
-      if (Math.abs(dx) > 0.5) face = dx < 0 ? -1 : 1;
-      if (d <= step) { pos = { x: tgt.x, y: tgt.y }; tgt = null; const a = act; act = null; if (a) a(); }
-      else { pos.x += dx / d * step; pos.y += dy / d * step; }
+    ang += (angT - ang) * 0.3;
+    const cs = Math.cos(ang), sn = Math.sin(ang);
+    // 走路
+    let moving = false;
+    if (path.length) {
+      const p = path[0], dx = p.x - pos.x, dy = p.y - pos.y, d = Math.hypot(dx, dy), step = SPEED * dt; moving = true;
+      const vsx = dx * cs + dy * sn; if (Math.abs(vsx) > 0.25 * d) face = vsx < 0 ? -1 : 1;
+      if (d <= step) { pos.x = p.x; pos.y = p.y; path.shift(); } else { pos.x += dx / d * step; pos.y += dy / d * step; }
     }
-    const n = tgt ? null : sc.objs.find(b => info(b) && Math.hypot(pos.x - b.sx, pos.y - b.sy) < 7) || null;
+    const n = moving ? null : OBJS.find(b => info(b) && Math.hypot(pos.x - b.sx, pos.y - b.sy) < 14) || null;
     if (n !== near) { near = n; prompt(); }
-    sc.back(g, t, T); sc.exits.forEach(ex => ex.draw(g, t));
-    const L = o.look(), moving = !!tgt;
-    [...sc.objs.map(b => ({ y: b.foot, f: () => b.draw(g, t, T) })), { y: pos.y, f: () => drawChar(g, Math.round(pos.x), Math.round(pos.y), L, t, moving, face) }]
-      .sort((a, b) => a.y - b.y).forEach(e => e.f());
-    const bn = Math.round(Math.sin(t / 250) * 1.5);   // 可互動物品上方的跳動箭頭
-    sc.objs.filter(b => info(b)).forEach(b => {
-      const cx = Math.round(b.x + b.w / 2), y = b.y - 7 + bn;
-      rect(g, "#f6d365", cx - 3, y, 7, 2); rect(g, "#f6d365", cx - 2, y + 2, 5, 1); rect(g, "#f6d365", cx - 1, y + 3, 3, 1); rect(g, "#a8801f", cx, y + 4, 1, 1);
-    });
-    if (fade > 0) { g.globalAlpha = Math.min(1, fade); rect(g, "#000", 0, 0, W, H); g.globalAlpha = 1; fade = Math.max(0, fade - dt * 4); }
+    const rm = roomAt(pos.x, pos.y); if (rm.id !== roomId) { roomId = rm.id; o.whereEl.textContent = "📍 " + rm.name; }
+    const P = (wx, wy) => { const dx = wx - pos.x, dy = wy - pos.y, ry = -dx * sn + dy * cs; return [CX + dx * cs + dy * sn, CY + ry * K, ry]; };
+
+    // 地板（貼地、跟著旋轉）
+    g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = "#0b1220"; g.fillRect(0, 0, W, H);
+    g.setTransform(cs, -K * sn, sn, K * cs, CX - cs * pos.x - sn * pos.y, CY + K * sn * pos.x - K * cs * pos.y);
+    for (const r of ROOMS) {
+      const f = r.f || T.floor, f2 = r.f2 || T.floor2;
+      g.fillStyle = f; g.fillRect(r.x, r.y, r.w, r.h); g.fillStyle = f2;
+      for (let ty = 0; ty < r.h; ty += 20) for (let tx = 0; tx < r.w; tx += 20) if (((tx + ty) / 20) % 2) g.fillRect(r.x + tx, r.y + ty, 20, 20);
+    }
+    g.fillStyle = "#c9a56a"; [[60, 280, 40, 70], [220, 280, 40, 70], [380, 280, 40, 70], [60, 340, 360, 20]].forEach(r => g.fillRect(r[0], r[1], r[2], r[3]));
+    g.fillStyle = T.accent; [[155, 50, 10, 40], [155, 190, 10, 40], [315, 50, 10, 40], [315, 190, 10, 40], [60, 135, 40, 10], [220, 135, 40, 10], [380, 135, 40, 10]].forEach(r => g.fillRect(r[0], r[1], r[2], r[3]));  // 門檻
+    g.setTransform(1, 0, 0, 1, 0, 0);
+
+    // 牆、物品、角色：依「離鏡頭遠近」由遠到近畫
+    const items = [];
+    for (const w of walls) {
+      const [sx, sy, d] = P(w.cx, w.cy); if (sx < -70 || sx > W + 70 || sy < -70 || sy > H + 90) continue;
+      items.push({ d, f: () => {
+        const pts = [[w.x0, w.y0], [w.x1, w.y0], [w.x1, w.y1], [w.x0, w.y1]].map(p => P(p[0], p[1]));
+        const edges = [0, 1, 2, 3].map(i => ({ a: pts[i], b: pts[(i + 1) % 4], d: pts[i][2] + pts[(i + 1) % 4][2] })).sort((p, q) => p.d - q.d);
+        edges.forEach((e, k) => poly([[e.a[0], e.a[1]], [e.b[0], e.b[1]], [e.b[0], e.b[1] - w.h], [e.a[0], e.a[1] - w.h]], (w.fence ? FSIDE : SIDE)[k]));
+        poly(pts.map(p => [p[0], p[1] - w.h]), w.fence ? "#c9a066" : "#e3e8f0");
+      } });
+    }
+    for (const ob of OBJS) {
+      const [sx, sy, d] = P(ob.fx, ob.fy); if (sx < -60 || sx > W + 60 || sy < -20 || sy > H + 100) continue;
+      items.push({ d, f: () => { g.save(); g.translate(Math.round(sx - ob.ax), Math.round(sy - ob.ay)); ob.art.draw(g, t, T); g.restore(); } });
+    }
+    const L = o.look();
+    items.push({ d: 0, f: () => drawChar(g, Math.round(CX), Math.round(CY), L, t, moving, face) });
+    items.sort((a, b) => a.d - b.d).forEach(it => it.f());
+
+    // 可進入物品：跳動箭頭 + 名稱標籤
+    const bn = Math.round(Math.sin(t / 250) * 1.5);
+    for (const { ob, el } of chips) {
+      const [sx, sy] = P(ob.fx, ob.fy), top = sy - ob.h, vis = sx > -10 && sx < W + 10 && top > 10 && sy < H + 30;
+      el.style.display = vis ? "" : "none"; if (!vis) continue;
+      el.style.left = (sx / W * 100) + "%"; el.style.top = ((top - 11) / H * 100) + "%";
+      const y = Math.round(top - 8 + bn), x = Math.round(sx);
+      rect(g, "#f6d365", x - 3, y, 7, 2); rect(g, "#f6d365", x - 2, y + 2, 5, 1); rect(g, "#f6d365", x - 1, y + 3, 3, 1); rect(g, "#a8801f", x, y + 4, 1, 1);
+    }
+    if (compass) compass.firstElementChild.style.transform = `rotate(${-ang}rad)`;
   }
 
   assign(); tags(); prompt();

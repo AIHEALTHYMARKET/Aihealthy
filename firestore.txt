@@ -51,10 +51,16 @@ service cloud.firestore {
 
     // 學員自己寫入遊戲存檔時：欄位限定、coin 不可為負、已領的晉升獎勵不能超過管理員設定的獎銜
     function validGameState(uid) {
-      return request.resource.data.keys().hasOnly(["coins", "totalEarned", "streak", "lastLogin", "rankClaimed", "owned", "equipped", "lessonAwarded", "noteAwarded", "day", "updatedAt"])
+      return request.resource.data.keys().hasOnly(["coins", "totalEarned", "streak", "lastLogin", "rankClaimed", "owned", "equipped", "lessonAwarded", "noteAwarded", "day", "updatedAt", "water", "waterAt", "garden"])
         && request.resource.data.coins is number
         && request.resource.data.coins >= 0
-        && request.resource.data.get('rankClaimed', 0) <= rankOf(uid);
+        && request.resource.data.get('rankClaimed', 0) <= rankOf(uid)
+        // 花園：水桶最多 50 滴、花圃資料必須是 map
+        && request.resource.data.get('water', 0) is number
+        && request.resource.data.get('water', 0) >= 0
+        && request.resource.data.get('water', 0) <= 50
+        && request.resource.data.get('waterAt', 0) is number
+        && request.resource.data.get('garden', {}) is map;
     }
 
     // ───────── 會員資料 ─────────

@@ -1,17 +1,31 @@
-/* ═════════ 辦公室遊戲（直式、可 360° 旋轉）═════════ */
+/* ═════════ 家園遊戲（直式、可 360° 旋轉）═════════ */
 .game-wrap{display:grid;grid-template-columns:minmax(0,400px) minmax(0,1fr);gap:16px;align-items:start}
 .game-stage{position:relative;background:#101827;border-radius:18px;padding:10px;box-shadow:var(--shadow);border:1px solid #ffffff14;overflow:hidden}
 .g-view{position:relative;overflow:hidden;border-radius:10px;background:#0b1220;width:min(100%,calc(68dvh*.6));margin:0 auto}
 #gCanvas{width:100%;aspect-ratio:144/240;display:block;image-rendering:pixelated;image-rendering:crisp-edges;cursor:pointer;touch-action:pan-y;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
 .g-tags{position:absolute;inset:0;pointer-events:none;overflow:hidden}
-.g-tag{position:absolute;transform:translate(-50%,-100%);white-space:nowrap;font-size:11px;font-weight:800;padding:3px 7px;border-radius:20px;line-height:1.2;max-width:60%;overflow:hidden;text-overflow:ellipsis}
+.g-tag{position:absolute;transform:translate(-50%,-100%);white-space:nowrap;font-size:11px;font-weight:800;padding:3px 7px;border-radius:20px;line-height:1.2;max-width:70%;overflow:hidden;text-overflow:ellipsis}
 .g-tag.obj{background:#f6d365;color:#172235;box-shadow:0 2px 6px #0006}
+.g-tag.tip{background:#ffffffd9;color:#172235;font-weight:700;box-shadow:0 2px 6px #0004}
 .g-where{position:absolute;left:6px;top:6px;background:#000a;color:#fff;font-size:11px;font-weight:800;padding:4px 9px;border-radius:20px;pointer-events:none}
+.g-water{position:absolute;left:6px;top:32px;background:#000a;color:#bfe6fb;font-size:11px;font-weight:800;padding:4px 9px;border-radius:20px;pointer-events:none;max-width:70%}
 .g-rot{position:absolute;right:6px;top:6px;display:flex;gap:6px;align-items:center}
 .g-rot button{width:36px;height:36px;border-radius:50%;border:1px solid #ffffff44;background:#000a;color:#fff;font-size:18px;line-height:1;display:grid;place-items:center;padding:0}
 .g-rot button i{font-style:normal;font-size:13px;color:#ff8a7a;display:block;transition:transform .08s linear}
+.g-goto{position:absolute;left:6px;right:6px;bottom:6px;display:flex;gap:6px;justify-content:center}
+.g-goto button{border:1px solid #ffffff44;background:#000a;color:#fff;border-radius:20px;padding:7px 11px;font-size:12px;font-weight:800;white-space:nowrap}
+.g-sheet{position:absolute;left:0;right:0;bottom:0;max-height:80%;background:#101827f5;border-top:1px solid #ffffff2e;border-radius:14px 14px 0 0;padding:10px;display:flex;flex-direction:column;z-index:5}
+.g-sheet-head{display:flex;justify-content:space-between;align-items:center;color:#fff;font-size:13px;margin-bottom:8px;gap:8px}
+.g-sheet-head button{border:0;background:#ffffff22;color:#fff;width:30px;height:30px;border-radius:50%;font-size:18px;line-height:1;flex-shrink:0}
+.g-sheet-list{overflow:auto;display:grid;grid-template-columns:repeat(2,1fr);gap:8px;-webkit-overflow-scrolling:touch}
+.g-plant{border:1px solid #ffffff2a;background:#ffffff10;color:#fff;border-radius:10px;padding:6px;display:grid;justify-items:center;gap:2px;font-size:12px}
+.g-plant canvas{width:48px;height:69px;image-rendering:pixelated}
+.g-plant b{font-size:13px}
+.g-plant small{font-size:11px;color:#b8c3d2;text-align:center}
+.g-plant.locked{opacity:.45}
 .g-prompt{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:8px;background:#ffffff14;border:1px solid #ffffff22;color:#fff;border-radius:12px;padding:8px 10px;font-size:13px;font-weight:700;min-height:46px}
 .g-prompt span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.g-acts{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;flex-shrink:0}
 .g-hint{margin:8px 2px 0;font-size:11px;color:#8f9bb0;line-height:1.5;text-align:center}
 .game-hud{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:10px}
 .coin-pill,.rank-pill,.streak-pill{display:inline-flex;align-items:center;gap:7px;font-size:12px;font-weight:800;color:#fff;background:#ffffff14;border:1px solid #ffffff22;border-radius:20px;padding:6px 11px}
@@ -21,7 +35,7 @@
 .game-rank{margin-top:10px;color:#b8c3d2;font-size:11px}
 .game-rank .bar{height:7px;background:#ffffff1c;border-radius:20px;overflow:hidden;margin-bottom:6px}
 .game-rank .bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,#c6a15e,#f6d365);transition:width .5s}
-.coin-pop{position:absolute;left:50%;top:40%;font-weight:900;font-size:24px;color:#f6d365;text-shadow:0 2px 0 #7a5a12,0 0 12px #000a;animation:coinpop 1.3s ease-out forwards;pointer-events:none;z-index:3}
+.coin-pop{position:absolute;left:50%;top:40%;font-weight:900;font-size:24px;color:#f6d365;text-shadow:0 2px 0 #7a5a12,0 0 12px #000a;animation:coinpop 1.3s ease-out forwards;pointer-events:none;z-index:6}
 @keyframes coinpop{from{transform:translate(-50%,0) scale(.6);opacity:0}15%{opacity:1;transform:translate(-50%,-10px) scale(1.2)}to{transform:translate(-50%,-70px) scale(1);opacity:0}}
 .game-side{padding:16px}
 .g-tabs,.g-slots{display:flex;gap:6px;margin-bottom:12px;overflow-x:auto}
@@ -43,7 +57,8 @@
 .g-task b{font-size:13px}.g-task small{display:block;font-size:11px;color:#98a1af;margin-top:3px}
 .g-ladder{display:grid;gap:4px}
 .g-rung{display:flex;align-items:center;gap:9px;padding:7px 10px;border-radius:9px;font-size:12px;color:#98a1af}
-.g-rung b{color:var(--ink);font-size:12.5px}.g-rung small{margin-left:auto;font-size:10px}
+.g-rung b{color:var(--ink);font-size:12.5px}.g-rung small{margin-left:auto;font-size:10px;text-align:right}
+.g-rung>div{min-width:0}
 .g-rung.past span{color:#c9a45e}.g-rung.now{background:#fbf2dc;color:#a17a36}.g-rung.now span{color:#c9a45e}
 .g-rank-sel{border:1px solid var(--line);background:var(--white);color:var(--ink);border-radius:9px;padding:8px;font-size:12px;max-width:140px}
 .g-spot-sel{max-width:190px}
@@ -51,4 +66,4 @@ html[data-theme="dark"] .g-tab,html[data-theme="dark"] .g-slot{background:#17223
 html[data-theme="dark"] .g-slot.active,html[data-theme="dark"] .g-rung.now{background:#2a2417;color:#e2c585;border-color:#44381f}
 html[data-theme="dark"] .g-task>span{background:#243249}
 @media(max-width:1050px){.game-wrap{grid-template-columns:1fr}.game-stage{max-width:420px;width:100%;margin:0 auto}}
-@media(max-width:760px){.g-grid{grid-template-columns:repeat(2,1fr)}.g-rank-sel{font-size:16px}.g-tag.obj{font-size:12px}.g-rot button{width:40px;height:40px}}
+@media(max-width:760px){.g-grid{grid-template-columns:repeat(2,1fr)}.g-rank-sel{font-size:16px}.g-tag.obj,.g-tag.tip{font-size:12px}.g-rot button{width:40px;height:40px}.g-goto button{padding:9px 12px;font-size:13px}}

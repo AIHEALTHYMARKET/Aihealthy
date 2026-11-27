@@ -1,20 +1,23 @@
 import { doc, getDoc, setDoc, addDoc, updateDoc, deleteDoc, collection, getDocs, query, where, serverTimestamp, increment, writeBatch } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
-import { createWorld, drawChar, SLOTS } from "./world.js";
+import { createWorld, drawChar, drawPlant, PLANTS, PLANT_BY, SLOTS, PLOT_COUNT } from "./world.js";
 
 /* ═════════ 設定（可自行調整）═════════ */
 // 安麗獎銜：順序即等級（0＝尚未取得獎銜）。請依實際制度增減。
 export const RANKS = ["新夥伴", "銀牌製作人", "銀牌", "紅寶石", "珍珠", "藍寶石", "翡翠", "鑽石", "執行鑽石", "雙鑽石", "三鑽石", "皇冠", "皇冠大使"];
-// 每 2 個獎銜升一級辦公室地板配色（新夥伴 = 0）
+// 每 2 個獎銜升一級房子（新夥伴 = 0）
 const sceneOf = r => r <= 0 ? 0 : Math.ceil(r / 2);
 const SCENES = [
-  { name: "共享隔間", wall: "#9aa5b4", wall2: "#8794a6", floor: "#5b6677", floor2: "#505b6b", accent: "#e8c15a", desk: "#a8b0bd", deskD: "#8b94a3" },
-  { name: "獨立小辦公室", wall: "#e8dcc4", wall2: "#d9ccb2", floor: "#9c7a56", floor2: "#8e6e4c", accent: "#c9a45e", desk: "#b98a5a", deskD: "#8f6a42" },
-  { name: "景觀辦公室", wall: "#dfe7f1", wall2: "#cfd9e8", floor: "#7a8aa3", floor2: "#6e7d95", accent: "#5aa0e0", desk: "#c79a68", deskD: "#9c7448" },
-  { name: "主管角落辦公室", wall: "#c9b79a", wall2: "#b9a688", floor: "#6b4a35", floor2: "#5f4230", accent: "#d9a441", desk: "#7a4e32", deskD: "#5a3822" },
-  { name: "摩天大樓套房", wall: "#26324a", wall2: "#202a40", floor: "#2f3b55", floor2: "#2a354d", accent: "#7fd3ff", desk: "#3a4560", deskD: "#2a3348" },
-  { name: "空中花園頂樓", wall: "#cfe8e0", wall2: "#bddbd0", floor: "#7cae8f", floor2: "#6fa083", accent: "#f2d06b", desk: "#d8b98a", deskD: "#b3935f" },
-  { name: "皇冠總裁殿堂", wall: "#4a1a2a", wall2: "#3f1523", floor: "#7a1f2f", floor2: "#6c1a29", accent: "#f6d365", desk: "#5c2a1e", deskD: "#3f1c13" }
+  { name: "溫馨小木屋", perks: "腳踏車・花圃 6 格", wall: "#9aa5b4", floor: "#8e6e4c", floor2: "#9c7a56", accent: "#e8c15a", desk: "#a8b0bd", deskD: "#8b94a3" },
+  { name: "舒適小屋", perks: "小客車・花圃 8 格", wall: "#e8dcc4", floor: "#9c7a56", floor2: "#8e6e4c", accent: "#c9a45e", desk: "#b98a5a", deskD: "#8f6a42" },
+  { name: "精緻住宅", perks: "房車・沙發地毯・路燈・花圃 10 格", wall: "#dfe7f1", floor: "#7a8aa3", floor2: "#6e7d95", accent: "#5aa0e0", desk: "#c79a68", deskD: "#9c7448" },
+  { name: "城市別墅", perks: "休旅車・客廳電視・噴泉・花圃 12 格", wall: "#c9b79a", floor: "#6b4a35", floor2: "#5f4230", accent: "#d9a441", desk: "#7a4e32", deskD: "#5a3822" },
+  { name: "泳池豪宅", perks: "跑車・游泳池・鋼琴・棕櫚樹・花圃 14 格", wall: "#7f93b3", floor: "#2f3b55", floor2: "#2a354d", accent: "#7fd3ff", desk: "#3a4560", deskD: "#2a3348" },
+  { name: "花園莊園", perks: "豪華房車・大泳池・躺椅・水族箱・三層噴泉・花圃 16 格", wall: "#cfe8e0", floor: "#7cae8f", floor2: "#6fa083", accent: "#f2d06b", desk: "#d8b98a", deskD: "#b3935f" },
+  { name: "皇冠宮殿", perks: "黃金超跑＋豪華房車・黃金雕像・花圃 18 格", wall: "#e9d5a0", floor: "#7a1f2f", floor2: "#6c1a29", accent: "#f6d365", desk: "#5c2a1e", deskD: "#3f1c13" }
 ];
+
+// 花園：水桶最多 50 滴，每 3 小時補滿（即每 3.6 分鐘 1 滴）
+const WATER_MAX = 50, DROP_MS = 3 * 3600 * 1000 / WATER_MAX;
 
 /* ═════════ 裝扮資料 ═════════ */
 const S = (id, name, color, price, minRank = 0) => ({ id, slot: "skin", name, color, price, minRank });
@@ -41,7 +44,7 @@ const look = e => ({ skin: byId[e.skin] || byId.skin_1, hair: byId[e.hair] || nu
 let db, toast, esc, run;
 let user = null, admin = false, state = null, rank = 0, rewards = [], myReqs = [];
 let cats = [], access = {};           // 場景用：學習分類與我的分類權限
-let world = null, worldCanvas = null;
+let world = null, worldCanvas = null, waterT = 0;
 let tab = "style", slotTab = "hair", saveT = null, dirty = false, pend = { coins: 0, earn: 0 };
 let lastTick = 0, acc = 0;
 const $ = id => document.getElementById(id);
@@ -53,10 +56,11 @@ const defaults = () => ({
   coins: 0, totalEarned: 0, streak: 0, lastLogin: "", rankClaimed: 0,
   owned: ITEMS.filter(i => i.price === 0 && !i.minRank).map(i => i.id),
   equipped: { skin: "skin_1", hair: "hair_sb", outfit: "outfit_tee", accessory: "" },
-  lessonAwarded: {}, noteAwarded: {}, day: { d: "", lessons: 0, notes: 0, listenCoins: 0 }
+  lessonAwarded: {}, noteAwarded: {}, day: { d: "", lessons: 0, notes: 0, listenCoins: 0 },
+  water: WATER_MAX, waterAt: 0, garden: {}
 });
 export function init(o) { ({ db, toast, esc, run } = o); }
-export function reset() { world?.stop(); world = null; worldCanvas = null; user = null; admin = false; state = null; rank = 0; rewards = []; myReqs = []; cats = []; access = {}; pend = { coins: 0, earn: 0 }; dirty = false; }
+export function reset() { clearInterval(waterT); world?.destroy(); world = null; worldCanvas = null; user = null; admin = false; state = null; rank = 0; rewards = []; myReqs = []; cats = []; access = {}; pend = { coins: 0, earn: 0 }; dirty = false; }
 const ensureDay = () => { if (state.day?.d !== today()) { state.day = { d: today(), lessons: 0, notes: 0, listenCoins: 0 }; dirty = true; } };
 
 // 分類是否可進入（規則與 app.js 相同：營養課程／需審核分類要先核准）
@@ -76,7 +80,12 @@ export async function load(u, isAdm) {
     getDocs(query(collection(db, "categoryAccess"), where("uid", "==", u.uid))).catch(() => null)
   ]);
   const d = defaults(), sv = s.exists() ? s.data() : {};
-  state = { ...d, ...sv, equipped: { ...d.equipped, ...(sv.equipped || {}) }, owned: [...new Set([...d.owned, ...(sv.owned || [])])], lessonAwarded: sv.lessonAwarded || {}, noteAwarded: sv.noteAwarded || {}, day: sv.day || d.day };
+  const garden = {}; Object.entries(sv.garden || {}).forEach(([k, v]) => { if (v && PLANT_BY[v.p]) garden[k] = { p: v.p, w: Math.max(0, v.w | 0) }; });
+  state = {
+    ...d, ...sv, equipped: { ...d.equipped, ...(sv.equipped || {}) }, owned: [...new Set([...d.owned, ...(sv.owned || [])])],
+    lessonAwarded: sv.lessonAwarded || {}, noteAwarded: sv.noteAwarded || {}, day: sv.day || d.day,
+    garden, water: typeof sv.water === "number" ? sv.water : WATER_MAX, waterAt: typeof sv.waterAt === "number" ? sv.waterAt : Date.now()
+  };
   rank = Math.max(0, Math.min(RANKS.length - 1, (r?.exists() ? r.data().rank : 0) | 0));
   rewards = rw ? rw.docs.map(x => ({ id: x.id, ...x.data() })).filter(x => x.active !== false).sort((a, b) => (a.cost || 0) - (b.cost || 0)) : [];
   myReqs = rq ? rq.docs.map(x => ({ id: x.id, ...x.data() })).sort((a, b) => secs(b.requestedAt) - secs(a.requestedAt)) : [];
@@ -113,7 +122,7 @@ function rankBonus() {
   if (rank <= (state.rankClaimed || 0)) return;
   let sum = 0; for (let r = (state.rankClaimed || 0) + 1; r <= rank; r++) sum += 100 * r;
   state.rankClaimed = rank; dirty = true;
-  award(sum, `晉升「${RANKS[rank]}」！辦公室升級為「${SCENES[sceneOf(rank)].name}」`);
+  award(sum, `晉升「${RANKS[rank]}」！房子升級為「${SCENES[sceneOf(rank)].name}」`);
 }
 export function onLessonComplete(id) {
   if (!state || !id || state.lessonAwarded[id]) return;
@@ -139,6 +148,49 @@ export function listenTick() {
   award(n, "專心收聽");
 }
 
+/* ═════════ 花園：水桶、種植、澆水、收成 ═════════ */
+const curWater = () => state ? Math.min(WATER_MAX, (state.water ?? WATER_MAX) + Math.max(0, Date.now() - (state.waterAt || Date.now())) / DROP_MS) : 0;
+const fmtWait = ms => { const m = Math.max(1, Math.ceil(ms / 60000)); return m >= 60 ? `${Math.floor(m / 60)} 小時 ${m % 60} 分` : `${m} 分鐘`; };
+const gardenSnapshot = () => ({ plots: Array.from({ length: 18 }, (_, i) => state?.garden[i] || null), water: curWater() });
+function paintWater() {
+  const el = $("gWater"); if (!el || !state) return;
+  const cur = curWater(), full = cur >= WATER_MAX - 0.001;
+  el.textContent = `💧 ${Math.floor(cur)}/${WATER_MAX}${full ? "" : "・滿桶約 " + fmtWait((WATER_MAX - cur) * DROP_MS)}`;
+}
+function waterPlot(i, amount) {
+  const slot = state.garden[i]; if (!slot) return;
+  const P = PLANT_BY[slot.p], cur = curWater(), have = Math.floor(cur), n = Math.min(amount, P.need - slot.w, have);
+  if (P.need - slot.w <= 0) return;
+  if (n <= 0) { toast(`水桶空了，約 ${fmtWait((1 - (cur - Math.floor(cur))) * DROP_MS)} 後有下一滴水`); return; }
+  state.water = cur - n; state.waterAt = Date.now(); slot.w += n; dirty = true; schedule();
+  toast(slot.w >= P.need ? `澆了 ${n} 滴，${P.name}成熟了！` : `澆了 ${n} 滴（${slot.w}/${P.need}）`);
+  paintWater(); world?.refresh();
+}
+function harvest(i) {
+  const slot = state.garden[i], P = slot && PLANT_BY[slot.p]; if (!P || slot.w < P.need) return;
+  state.garden[i] = null; dirty = true; schedule();
+  award(P.coin, `收成${P.name}`); world?.refresh();
+}
+function plantAt(i, id) {
+  const P = PLANT_BY[id]; if (!P || state.garden[i] || i >= PLOT_COUNT[sceneOf(rank)]) return;
+  if (P.minRank > rank) { toast(`需要達成「${RANKS[P.minRank]}」獎銜才能種${P.name}`); return; }
+  state.garden[i] = { p: id, w: 0 }; dirty = true; schedule(); closeSheet();
+  toast(`已種下${P.name}，需要澆 ${P.need} 滴水`); world?.refresh();
+}
+function closeSheet() { const sh = $("gSheet"); if (sh) { sh.classList.add("hidden"); sh.innerHTML = ""; } }
+function openSheet(i) {
+  const sh = $("gSheet"); if (!sh) return;
+  const list = PLANTS.slice().sort((a, b) => a.kind.localeCompare(b.kind) * -1 || a.need - b.need);
+  sh.innerHTML = `<div class="g-sheet-head"><b>花圃 ${i + 1}・選擇要種的植物</b><button type="button" data-x aria-label="關閉">×</button></div><div class="g-sheet-list">${list.map(P => {
+    const lock = P.minRank > rank;
+    return `<button type="button" class="g-plant${lock ? " locked" : ""}" data-p="${P.id}" ${lock ? "disabled" : ""}><canvas width="32" height="46" data-pv="${P.id}"></canvas><b>${esc(P.name)}</b><small>${lock ? "需「" + esc(RANKS[P.minRank]) + "」" : `💧 ${P.need} 滴 → ${P.coin} coin`}</small></button>`;
+  }).join("")}</div>`;
+  sh.classList.remove("hidden");
+  sh.querySelector("[data-x]").onclick = closeSheet;
+  sh.querySelectorAll("canvas[data-pv]").forEach(cv => { const g = cv.getContext("2d"); g.imageSmoothingEnabled = false; drawPlant(g, PLANT_BY[cv.dataset.pv], 4, 0); });
+  sh.querySelectorAll("[data-p]").forEach(b => b.onclick = () => plantAt(i, b.dataset.p));
+}
+
 /* ═════════ 畫面 ═════════ */
 const rect = (g, c, x, y, w, h) => { g.fillStyle = c; g.fillRect(Math.round(x), Math.round(y), w, h); };
 function paintHud() {
@@ -154,11 +206,10 @@ function popup(n) {
   const st = document.querySelector(".game-stage"); if (!st || $("view-game").classList.contains("hidden")) return;
   const s = document.createElement("span"); s.className = "coin-pop"; s.textContent = "+" + n; st.appendChild(s); setTimeout(() => s.remove(), 1400);
 }
-
-// 直式舞台：由這裡建立畫面容器（不需要改 index.html）
+// 直式舞台：由這裡建立畫面容器
 function ensureStage() {
   const st = document.querySelector("#view-game .game-stage"); if (!st || $("gTags")) return;
-  st.innerHTML = `<div class="g-view" id="gView"><canvas id="gCanvas" width="144" height="240"></canvas><div id="gTags" class="g-tags"></div><div id="gWhere" class="g-where"></div><div class="g-rot"><button type="button" data-rot="-1" aria-label="向左轉">⟲</button><button type="button" id="gCompass" aria-label="回到北方"><i>▲</i></button><button type="button" data-rot="1" aria-label="向右轉">⟳</button></div></div><div id="gPrompt" class="g-prompt hidden"></div><p class="g-hint">點地面走路・點發亮的物品進入學習・左右拖曳畫面可 360° 旋轉視角</p><div class="game-rank"><div class="bar"><i id="gRankBar"></i></div><span id="gNext"></span></div>`;
+  st.innerHTML = `<div class="g-view" id="gView"><canvas id="gCanvas" width="144" height="240"></canvas><div id="gTags" class="g-tags"></div><div id="gWhere" class="g-where"></div><div id="gWater" class="g-water"></div><div class="g-rot"><button type="button" data-rot="-1" aria-label="向左轉">⟲</button><button type="button" id="gCompass" aria-label="回到北方"><i>▲</i></button><button type="button" data-rot="1" aria-label="向右轉">⟳</button></div><div class="g-goto"><button type="button" data-go="house">🏠 房子</button><button type="button" data-go="garden">🌷 花園</button><button type="button" data-go="meeting">🏛 會議室</button></div><div id="gSheet" class="g-sheet hidden"></div></div><div id="gPrompt" class="g-prompt hidden"></div><p class="g-hint">點地面走路・點發亮的物品互動・左右拖曳畫面可 360° 旋轉視角</p><div class="game-rank"><div class="bar"><i id="gRankBar"></i></div><span id="gNext"></span></div>`;
 }
 // 點物品上的「進入學習」：切到該專區並點開分類（沿用 app.js 原本的申請／進入流程）
 function openCat(id) {
@@ -172,16 +223,20 @@ const openView = v => document.querySelector(`.nav-item[data-view="${v}"]`)?.cli
 function startLoop() {
   const c = $("gCanvas"); if (!c || !state) return;
   if (!world || worldCanvas !== c) {
-    world?.stop(); worldCanvas = c;
+    world?.destroy(); worldCanvas = c;
     world = createWorld({
       canvas: c, rootEl: $("gView"), tagsEl: $("gTags"), whereEl: $("gWhere"), promptEl: $("gPrompt"), esc,
-      theme: () => { const lv = sceneOf(rank); return { ...SCENES[lv], lv, rank }; },
+      theme: () => { const lv = sceneOf(rank); return { ...SCENES[lv], lv, tier: lv, rank }; },
       look: () => look(state.equipped),
       cats: () => cats,
       allowed,
+      garden: gardenSnapshot,
+      plant: openSheet, waterPlot, harvest,
       openCat, openView
     });
+    $("gView").querySelectorAll("[data-go]").forEach(b => b.onclick = () => { closeSheet(); world.goto(b.dataset.go); });
   }
+  clearInterval(waterT); waterT = setInterval(paintWater, 1000); paintWater();
   world.refresh(); world.start();
 }
 export function render() {
@@ -262,15 +317,17 @@ async function redeem(r) {
 }
 function paintTasks() {
   ensureDay();
-  const d = state.day, row = (ok, t, s) => `<div class="g-task${ok ? " ok" : ""}"><span>${ok ? "✓" : "○"}</span><div><b>${t}</b><small>${s}</small></div></div>`;
+  const d = state.day, cur = sceneOf(rank), row = (ok, t, s) => `<div class="g-task${ok ? " ok" : ""}"><span>${ok ? "✓" : "○"}</span><div><b>${t}</b><small>${s}</small></div></div>`;
   $("gBody").innerHTML = `<div class="g-tasks">
     ${row(state.lastLogin === today(), "每日登入", `+10～40 coin，連續天數越多越多（目前 ${state.streak || 0} 天）`)}
     ${row(d.lessons > 0, "完成學習單元", `每個單元首次完成 +50 coin（今天完成 ${d.lessons} 個）`)}
     ${row(d.notes > 0, "寫學習筆記", `每個單元首次寫 10 字以上筆記 +5 coin（今天 ${d.notes} 則）`)}
     ${row(d.listenCoins >= 30, "專心收聽", `每播放 60 秒 +1 coin，每天最多 30（今天 ${d.listenCoins}/30）`)}
+    ${row(false, "照顧花園", `水桶最多 ${WATER_MAX} 滴、每 3 小時補滿；到花園種花種樹、澆水，成熟後收成賺 coin（水越多的植物賺越多）`)}
   </div>
-  <p class="eyebrow" style="margin:18px 0 6px">獎銜與辦公室</p><div class="g-ladder">${RANKS.map((n, i) => `<div class="g-rung${i === rank ? " now" : i < rank ? " past" : ""}"><span>${i <= rank ? "★" : "☆"}</span><b>${esc(n)}</b><small>${i === 0 || (i - 1) % 2 === 0 ? esc(SCENES[sceneOf(i)].name) : ""}${i ? "｜晉升獎勵 " + 100 * i + " coin" : ""}</small></div>`).join("")}</div>
-  <p class="form-hint">獎銜由管理員依實際達成狀況設定，設定後重新整理（↻）即會升級辦公室並發放晉升 coin。</p>`;
+  <p class="eyebrow" style="margin:18px 0 6px">房子升級一覽</p><div class="g-ladder">${SCENES.map((s, i) => `<div class="g-rung${i === cur ? " now" : i < cur ? " past" : ""}"><span>${i <= cur ? "★" : "☆"}</span><div><b>${esc(s.name)}</b><small style="display:block;margin:3px 0 0">${esc(s.perks)}</small></div><small>${i ? "需「" + esc(RANKS[i * 2 - 1]) + "」" : "初始"}</small></div>`).join("")}</div>
+  <p class="eyebrow" style="margin:18px 0 6px">獎銜</p><div class="g-ladder">${RANKS.map((n, i) => `<div class="g-rung${i === rank ? " now" : i < rank ? " past" : ""}"><span>${i <= rank ? "★" : "☆"}</span><b>${esc(n)}</b><small>${i ? "晉升獎勵 " + 100 * i + " coin" : ""}</small></div>`).join("")}</div>
+  <p class="form-hint">獎銜由管理員依實際達成狀況設定，設定後重新整理（↻）即會升級房子並發放晉升 coin。</p>`;
 }
 
 /* ═════════ 管理員：場景配置、獎勵、兌換紀錄、學員獎銜 ═════════ */
@@ -286,12 +343,13 @@ export async function renderAdmin() {
     const recent = reqs.slice(0, 50);
     const when = t => secs(t) ? new Date(secs(t) * 1000).toLocaleString("zh-TW", { hour12: false }) : "";
     const rankOpts = sel => RANKS.map((n, i) => `<option value="${i}" ${i === sel ? "selected" : ""}>${esc(n)}</option>`).join("");
+    const slotLabel = s => s.label + (s.minTier ? `（${SCENES[s.minTier].name}起）` : "");
     box.innerHTML = `
-    <div class="panel"><h3>場景配置</h3><p class="form-hint">指定每個學習分類要放在地圖上的哪個物品。選「自動」會依專區分配（營養課程→健身房／泡茶間／農場，MP3→辦公室／會議室／廁所）。</p>${cats.map(c => `<div class="member-row"><div><b>${esc(c.name)}</b><small>${c.type === "nutrition" ? "營養課程" : "MP3 聆聽學習"}</small></div><select class="g-rank-sel g-spot-sel" data-spot="${esc(c.id)}"><option value="">自動</option>${SLOTS.map(s => `<option value="${esc(s.key)}" ${c.spot === s.key ? "selected" : ""}>${esc(s.label)}</option>`).join("")}</select></div>`).join("") || "<div class='empty-state'>尚未建立分類。</div>"}</div>
+    <div class="panel"><h3>場景配置</h3><p class="form-hint">指定每個學習分類要放在地圖上的哪個位置。選「自動」會依專區分配（營養課程→廚房／溫室／風車，MP3→電腦桌／投影幕／客廳電視）。放不下的分類會出現在前院的「信箱」裡。</p>${cats.map(c => `<div class="member-row"><div><b>${esc(c.name)}</b><small>${c.type === "nutrition" ? "營養課程" : "MP3 聆聽學習"}</small></div><select class="g-rank-sel g-spot-sel" data-spot="${esc(c.id)}"><option value="">自動</option>${SLOTS.map(s => `<option value="${esc(s.key)}" ${c.spot === s.key ? "selected" : ""}>${esc(slotLabel(s))}</option>`).join("")}</select></div>`).join("") || "<div class='empty-state'>尚未建立分類。</div>"}</div>
     <div class="panel"><div class="panel-heading"><h3>兌換紀錄</h3><span class="new-badge">共 ${reqs.length} 筆</span></div><p class="form-hint">學員兌換後系統已自動扣除 coin 並標記為已兌換，這裡僅供你依紀錄實際寄送／提供獎勵。若需取消，可按「退回並退 coin」。</p>${recent.map(r => `<div class="member-row"><div><b>${esc(r.name || "學員")}　→　${esc(r.title)}</b><small>${esc(r.email || "")} · ${r.cost} coin · ${esc(when(r.requestedAt))}</small></div><div class="admin-actions"><span class="status-pill ${r.status === "fulfilled" ? "done" : ""}">${STATUS[r.status] || r.status}</span>${r.status === "fulfilled" ? `<button class="mini-btn danger" data-rej="${esc(r.id)}">退回並退 coin</button>` : ""}</div></div>`).join("") || "<div class='empty-state'>目前沒有兌換紀錄。</div>"}</div>
     <div class="admin-columns"><div class="panel"><h3>新增獎勵</h3><form id="rwForm" class="form-stack"><label>獎勵名稱<input id="rwTitle" required placeholder="例如：精美筆記本"></label><label>說明<input id="rwDesc" placeholder="選填"></label><label>所需 coin<input id="rwCost" type="number" min="0" required value="500"></label><label>需達成獎銜<select id="rwRank">${rankOpts(0)}</select></label><button class="btn btn-primary">新增獎勵</button></form></div>
     <div class="panel"><h3>獎勵清單</h3>${rws.map(r => `<div class="admin-item"><div><b>${esc(r.title)}</b><small>${r.cost} coin${r.rankRequired ? "｜需「" + esc(RANKS[r.rankRequired]) + "」" : ""}｜${r.active === false ? "已下架" : "上架中"}</small></div><div class="admin-actions"><button class="mini-btn" data-rwtoggle="${esc(r.id)}" data-on="${r.active === false ? 1 : 0}">${r.active === false ? "上架" : "下架"}</button><button class="mini-btn danger" data-rwdel="${esc(r.id)}">刪除</button></div></div>`).join("") || "<div class='empty-state'>尚未建立獎勵。</div>"}</div></div>
-    <div class="panel"><h3>學員獎銜</h3><p class="form-hint">選擇後立即儲存。學員重新整理後，辦公室會升級並獲得晉升 coin（每個獎銜只發一次）。</p>${users.map(u => `<div class="member-row"><div><b>${esc(u.name || "未提供名稱")}</b><small>${esc(u.email || "")}</small></div><select class="g-rank-sel" data-rankuid="${esc(u.id)}" data-email="${esc(u.email || "")}" data-name="${esc(u.name || "")}">${rankOpts(ranks[u.id] | 0)}</select></div>`).join("") || "<div class='empty-state'>還沒有學員。</div>"}</div>`;
+    <div class="panel"><h3>學員獎銜</h3><p class="form-hint">選擇後立即儲存。學員重新整理後，房子會升級並獲得晉升 coin（每個獎銜只發一次）。</p>${users.map(u => `<div class="member-row"><div><b>${esc(u.name || "未提供名稱")}</b><small>${esc(u.email || "")}</small></div><select class="g-rank-sel" data-rankuid="${esc(u.id)}" data-email="${esc(u.email || "")}" data-name="${esc(u.name || "")}">${rankOpts(ranks[u.id] | 0)}</select></div>`).join("") || "<div class='empty-state'>還沒有學員。</div>"}</div>`;
     const again = () => renderAdmin();
     box.querySelectorAll("[data-spot]").forEach(s => s.onchange = () => run(async () => {
       await updateDoc(doc(db, "categories", s.dataset.spot), { spot: s.value });

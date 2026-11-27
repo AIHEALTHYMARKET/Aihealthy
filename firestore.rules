@@ -220,6 +220,25 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
+    // ───────── 住宅區：住戶與在線位置 ─────────
+    match /presence/{uid} {
+      allow read: if signedIn();
+      allow create, update: if signedIn() && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(["name","tier","deco","look","x","y","tx","ty","yaw","mode","seat","t","joined"])
+        && request.resource.data.name is string && request.resource.data.name.size() <= 40
+        && request.resource.data.tier is int && request.resource.data.tier >= 0
+        && request.resource.data.tier <= (rankOf(uid) + 1) / 2
+        && request.resource.data.deco is int && request.resource.data.deco >= 0 && request.resource.data.deco <= 6
+        && request.resource.data.look is map
+        && request.resource.data.x is number && request.resource.data.y is number
+        && request.resource.data.tx is number && request.resource.data.ty is number
+        && request.resource.data.yaw is number && request.resource.data.seat is int
+        && request.resource.data.mode is string && request.resource.data.t is number
+        && request.resource.data.joined is number;
+      allow delete: if isAdmin() || (signedIn() && request.auth.uid == uid);
+    }
+
+
     // ───────── 公告 ─────────
     match /announcements/{announcementId} {
       allow read: if signedIn();

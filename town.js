@@ -1,15 +1,18 @@
 /* ═════════ 住宅區（共用 3D 世界）═════════
    ・中央廣場：環形圓環＋公共會議室。
-   ・一條蜿蜒的曲線街道從廣場延伸出去，住戶沿街兩側交錯排列（歐美郊區社區的感覺），街道盡頭是圓形迴轉道。
-   ・每位學員的「整個庭院」都會顯示：房子、前庭、噴泉、泳池、棕櫚、躺椅、雕像、路燈、信箱、外觀裝潢、
-     圍籬、花園（花圃、水井、稻草人、溫室、風車），內容與該學員的獎銜等級、裝潢進度一致。
-   ・靠近的住戶才會建立 3D 模型，走遠會釋放，住戶多也不卡。
-   ・花圃裡的作物是依帳號固定產生的裝飾（作物資料沒有同步到雲端）。 */
+   ・一條蜿蜒的曲線街道從廣場延伸出去，住戶沿街兩側交錯排列，街道盡頭是圓形迴轉道。
+   ・每位學員的「整個庭院」都會顯示（房子、前庭、泳池、花園…），內容與該學員的獎銜、裝潢進度一致。
+   ・【新】停車開車：每位住戶的車庫車輛會停在自家門前的路邊。走到自己的車旁按「上車開走」，就能開著車在整個住宅區跑；
+     按「下車」把車停在原地（離家近就自動回到車位）。其他在線玩家也看得到你開車、停車。
+   ・【新】風景湖：廣場西邊有一座湖，湖上有一座可以走上去的小木橋，湖邊與橋上都有釣魚點。
+     站上釣魚點按「拋竿」，浮標下沉時按「拉竿」就能釣魚；釣到的魚放進魚簍，到湖邊的魚販攤位（或選單的「魚簍」）賣成 coin。
+   ・靠近的住戶才會建立 3D 模型，走遠會釋放，住戶多也不卡。 */
 import * as THREE from "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js";
 import { shade, vivid } from "./cat.js";
-import { Bld, MAT, MATG, buildCat, MODEL, ROOF, HW, HH, GY, buildMap, plantMesh, PLANTS } from "./world.js";
+import { Bld, MAT, MATG, buildCat, MODEL, ROOF, HW, HH, GY, buildMap, plantMesh, PLANTS, CAR_BY } from "./world.js";
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const r1 = v => Math.round(v * 10) / 10;
 /* 版面參數 */
 const TW = 1400;                       // 地圖寬
 const K = 0.45;                        // 每戶庭院相對於「自己的家」的縮放
@@ -22,6 +25,21 @@ const S_FIRST = 200;                   // 第一戶離廣場的路程
 const PLAZA = { x: 880, y: 210 }, PK = 0.8, PC = { x: 541, y: 82 }, RING_IN = 105, RING_OUT = 165;
 const CAT_S = 0.55, SPEED = 60, CS = 8, R_BODY = 4, BEAT = 10000;
 const SHOW_R = 900, DROP_R = 1300;     // 住戶庭院建立／釋放的距離
+/* 湖與小木橋（廣場西邊） */
+const LAKE = { x: 436, y: 250, rx: 138, rz: 74 };
+const BR = { x: 436, z0: 154, z1: 346, hw: 22, peak: 8 };      // 橋沿著南北方向橫跨湖面，中間拱起 8
+const STALL = { x: 626, y: 222 };                               // 魚販攤位
+// 橋面的高度（角色、車子走上橋時會被抬高）
+const elev = (x, z) => (Math.abs(x - BR.x) <= BR.hw + 3 && z > BR.z0 && z < BR.z1) ? BR.peak * Math.sin(Math.PI * (z - BR.z0) / (BR.z1 - BR.z0)) : 0;
+// 各車的最高速度（v）與轉向靈敏度（t）
+const DRV = { def: { v: 112, t: 3 }, car_bike: { v: 60, t: 2.8 }, car_scooter: { v: 88, t: 3.2 }, car_monster: { v: 92, t: 2.3 }, car_limo: { v: 98, t: 2.2 }, car_van: { v: 100, t: 2.6 }, car_sport: { v: 140, t: 3.3 }, car_ev: { v: 130, t: 3.3 }, car_super: { v: 152, t: 3.4 }, car_heli: { v: 130, t: 2.8 } };
+// 貓咪開車時的座位：sx＝座位離車中心的前後位置，top＝座位高度，k＝貓咪縮小比例
+const RIDE = {
+  car_bike: { sx: -2, top: 10.6, k: 0.5 }, car_scooter: { sx: -3, top: 10, k: 0.46 }, car_heli: { sx: 5, top: 13, k: 0.4 },
+  car_hatch: { sx: 1.4, top: 5.7, k: 0.3 }, car_sedan: { sx: 1.4, top: 5.7, k: 0.3 }, car_pickup: { sx: 9.8, top: 6, k: 0.3 }, car_van: { sx: 5.6, top: 5.7, k: 0.32 },
+  car_jeep: { sx: 4, top: 6.1, k: 0.36 }, car_suv: { sx: 4, top: 6, k: 0.32 }, car_conv: { sx: 3, top: 12.4, k: 0.55 }, car_retro: { sx: 1.2, top: 6, k: 0.3 },
+  car_sport: { sx: 0.6, top: 5.4, k: 0.3 }, car_ev: { sx: 2.8, top: 5.6, k: 0.3 }, car_monster: { sx: 6.8, top: 15.5, k: 0.3 }, car_limo: { sx: 3.2, top: 5.7, k: 0.3 }, car_super: { sx: 6.2, top: 5.4, k: 0.3 }
+};
 // 街道的走向：由直線慢慢左右彎曲
 const heading = s => Math.PI / 2 + 0.38 * Math.sin(s / 380);
 const W = (lx, ly) => [PLAZA.x + (lx - PC.x) * PK, PLAZA.y + (ly - PC.y) * PK];
@@ -72,6 +90,36 @@ function pavilionGroup(T, anims) {
   return { g, mat };
 }
 
+/* 釣竿（竿、釣線、浮標）：update(貓咪座標、面向、浮標座標、時間、是否咬餌) */
+function mkRod() {
+  const g = new THREE.Group(); g.visible = false;
+  const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.5, 1, 6), new THREE.MeshLambertMaterial({ color: "#7a4a22" }));
+  const flt = new THREE.Group();
+  flt.add(new THREE.Mesh(new THREE.SphereGeometry(1.2, 8, 6), new THREE.MeshBasicMaterial({ color: "#ff4d4d" })));
+  const tp = new THREE.Mesh(new THREE.SphereGeometry(0.8, 8, 6), new THREE.MeshBasicMaterial({ color: "#ffffff" })); tp.position.y = 1.1; flt.add(tp);
+  const N = 8, lg = new THREE.BufferGeometry(); lg.setAttribute("position", new THREE.BufferAttribute(new Float32Array(N * 3), 3));
+  const line = new THREE.Line(lg, new THREE.LineBasicMaterial({ color: "#f4f4f4" })); line.frustumCulled = false;
+  g.add(rod, flt, line);
+  const Hh = new THREE.Vector3(), Tp = new THREE.Vector3(), Dv = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0);
+  g.userData.upd = (cx, cy, cz, yaw, fx, fz, t, bite) => {
+    const sx = Math.sin(yaw), sz = Math.cos(yaw);
+    Hh.set(cx + sx * 4, cy + 8, cz + sz * 4); Tp.set(Hh.x + sx * 8, Hh.y + 12, Hh.z + sz * 8);
+    Dv.subVectors(Tp, Hh); const len = Dv.length(); rod.position.copy(Hh).addScaledVector(Dv, 0.5); rod.scale.set(1, len, 1); rod.quaternion.setFromUnitVectors(UP, Dv.normalize());
+    const fy = 1.0 + (bite ? Math.sin(t / 50) * 0.9 - 0.9 : Math.sin(t / 420) * 0.3);
+    flt.position.set(fx, fy, fz);
+    const arr = lg.attributes.position.array, sag = bite ? 0.8 : 3.2;
+    for (let i = 0; i < N; i++) { const u = i / (N - 1); arr[i * 3] = Tp.x + (fx - Tp.x) * u; arr[i * 3 + 1] = Tp.y + (fy + 0.8 - Tp.y) * u - Math.sin(Math.PI * u) * sag; arr[i * 3 + 2] = Tp.z + (fz - Tp.z) * u; }
+    lg.attributes.position.needsUpdate = true;
+  };
+  return g;
+}
+const freeRod = g => g.traverse(x => { x.geometry?.dispose?.(); x.material?.dispose?.(); });
+// 小魚（頭朝 +x）
+function fishMesh(col) {
+  const b = new Bld(); b.ell(col, 3.6, 1.7, 1.1, 0, 0, 0); b.cone(shade(col, 0.8), 1.7, 3, -4.6, -1.5, 0, 0, 0, -Math.PI / 2); b.ball("#ffffff", 0.55, 2, 0.4, 0.9); b.ball("#222222", 0.28, 2.2, 0.4, 1.05);
+  return b.mesh(MAT, false);
+}
+
 export function createTown(o) {
   const c = o.canvas; let renderer;
   try { renderer = new THREE.WebGLRenderer({ canvas: c, antialias: true, powerPreference: "high-performance" }); }
@@ -89,20 +137,23 @@ export function createTown(o) {
   const proxyMat = new THREE.MeshBasicMaterial({ color: "#000" });
   const ray = new THREE.Raycaster(), ndc = new THREE.Vector2(), gPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), hitV = new THREE.Vector3(), v3 = new THREE.Vector3();
   const T0 = Date.now(), ZMIN = 0.5, ZMAX_Z = 2.6, PMIN = 0.2, PMAX = 1.3, P0 = 0.62;
-  // 所有泳池共用同一張水面貼圖
+  // 所有泳池共用同一張水面貼圖；湖用自己的一張（重複次數不同）
   const wtex = (() => {
     const cv = document.createElement("canvas"); cv.width = cv.height = 64; const x = cv.getContext("2d"); x.fillStyle = "#3fb6e0"; x.fillRect(0, 0, 64, 64); x.strokeStyle = "#8fe0ff"; x.lineWidth = 2;
     for (let k = 0; k < 4; k++) { x.beginPath(); for (let i = 0; i <= 64; i += 4) x.lineTo(i, 8 + k * 16 + Math.sin(i / 8 + k) * 3); x.stroke(); }
     const t = new THREE.CanvasTexture(cv); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; return t;
   })();
   const waterMat = new THREE.MeshLambertMaterial({ map: wtex });
+  const ltex = wtex.clone(); ltex.needsUpdate = true; ltex.wrapS = ltex.wrapT = THREE.RepeatWrapping; ltex.repeat.set(LAKE.rx * 2 / 34, LAKE.rz * 2 / 34);
+  const lakeMat = new THREE.MeshLambertMaterial({ map: ltex, transparent: true, opacity: 0.82 });
 
-  let H = [], hv = "", TH = 800, grid = null, GWc = 0, GHc = 0, worldG = null, anims = [], markers = [], seats = [], inter = [], doorOb = null, screenOb = null, houseLabels = [], pavMat = null, pavO = 0.95;
-  let lots = [], road = [];
+  let H = [], Hmap = new Map(), hv = "", TH = 800, grid = null, GWc = 0, GHc = 0, worldG = null, anims = [], lakeAnims = [], markers = [], seats = [], inter = [], doorOb = null, screenOb = null, stallOb = null, houseLabels = [], pavMat = null, pavO = 0.95;
+  let lots = [], road = [], carObjs = [], fishSpots = [], lotPick = [];
   let pos = { x: PLAZA.x, y: PLAZA.y + 70 }, path = [], yaw = 0, sitting = null, pendingSit = null, near = null, raf = 0, last = 0, areaName = "", lastBeat = 0, wasMoving = false, lastOcc = "", cw = 0, ch = 0, frameN = 0;
   let ang = 0, angT = 0, Z = 1, Zt = 1, pit = P0, pitT = P0, drag = null, pinch = null;
-  const ptrs = new Map(), peers = new Map();
-  let myRig = null, myKey = "", myEl = null;
+  let drv = null, myAway = null, fs = null, fx = [];          // 開車、停在外面的車、釣魚、飛起來的魚
+  const ptrs = new Map(), peers = new Map(), peerNow = new Map();
+  let myRig = null, myKey = "", myEl = null, myRod = null;
   const mapCache = new Map();
   const mapFor = (tier, deco) => { const k = tier + "|" + deco; let m = mapCache.get(k); if (!m) { m = buildMap(tier, [], deco, true); mapCache.set(k, m); } return m; };
 
@@ -113,7 +164,7 @@ export function createTown(o) {
       if (x.userData.keep) return;
       x.geometry?.dispose?.();
       const ms = Array.isArray(x.material) ? x.material : x.material ? [x.material] : [];
-      ms.forEach(m => { if (m === MAT || m === MATG || m === proxyMat || m === waterMat) return; m.map?.dispose?.(); m.dispose?.(); });
+      ms.forEach(m => { if (m === MAT || m === MATG || m === proxyMat || m === waterMat || m === lakeMat) return; m.map?.dispose?.(); m.dispose?.(); });
     });
   }
 
@@ -122,6 +173,8 @@ export function createTown(o) {
 
   /* 碰撞與尋路 */
   const blocked = (x, y) => x < 6 || x > TW - 6 || y < 6 || y > TH - 6 || grid[Math.floor(y / CS) * GWc + Math.floor(x / CS)] === 1;
+  // 開車：比走路需要更寬的空間；直升機可以飛越障礙物
+  const carBlocked = (x, y, fly) => x < 14 || x > TW - 14 || y < 14 || y > TH - 14 || (!fly && (blocked(x, y) || blocked(x + 9, y) || blocked(x - 9, y) || blocked(x, y + 9) || blocked(x, y - 9)));
   const markAA = r => { const i0 = Math.max(0, Math.floor((r[0] - R_BODY) / CS)), i1 = Math.min(GWc - 1, Math.floor((r[2] + R_BODY) / CS)), j0 = Math.max(0, Math.floor((r[1] - R_BODY) / CS)), j1 = Math.min(GHc - 1, Math.floor((r[3] + R_BODY) / CS)); for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) grid[j * GWc + i] = 1; };
   function markRect(l, r) {
     const cc = toW(l, (r[0] + r[2]) / 2, (r[1] + r[3]) / 2), hx = (r[2] - r[0]) / 2 * K + R_BODY, hz = (r[3] - r[1]) / 2 * K + R_BODY, rad = Math.hypot(hx, hz);
@@ -202,13 +255,95 @@ export function createTown(o) {
   }
   function unloadLot(l) { if (l.g) { worldG.remove(l.g); dispose(l.g); } l.g = null; l.built = false; l.proxy = null; l.anims = []; }
 
+  /* ───────── 風景湖：水面、岸邊、蘆葦、睡蓮、小木橋、魚販攤位 ───────── */
+  function stallMesh() {
+    const g = new THREE.Group(), b = new Bld();
+    b.box("#9c6a34", 46, 15, 16, 0, 0, 0); b.box("#c9965a", 50, 2.6, 20, 0, 15, 0);
+    for (const x of [-22, 22]) for (const z of [-8, 8]) b.box("#7a4a22", 2.2, 28, 2.2, x, 0, z);
+    for (let i = 0; i < 8; i++) b.box(i % 2 ? "#ffffff" : "#2f9fd0", 6.8, 1.4, 27, -24.5 + i * 7, 27.5, 1, 0.19, 0, 0);
+    b.box("#2f6fb0", 30, 9, 1.5, 0, 17.6, 9.5); b.ell("#ffd24a", 5, 2.4, 1, -2, 22, 10.6); b.cone("#ffd24a", 2.2, 4, -8.4, 20, 10.6, 0, 0, Math.PI / 2); b.ball("#222", 0.5, 1.8, 22.6, 11.4);
+    b.box("#8a5a2a", 11, 6, 8, -14, 17.6, -2); b.box("#8a5a2a", 11, 6, 8, 14, 17.6, -2);
+    for (const x of [-16, -12, 12, 16]) b.ell("#9fd3e8", 2.6, 1.2, 1.4, x, 23.8, -2);
+    g.add(b.mesh());
+    [["#ff8a5c", -10], ["#e0a84a", 0], ["#6fa8a0", 10]].forEach(([col, x]) => { const f = fishMesh(col); f.scale.setScalar(0.9); f.position.set(x, 22.8, 9); f.rotation.z = 0.2; g.add(f); });
+    g.position.set(STALL.x, 0, STALL.y);
+    return g;
+  }
+  function buildLake(solids) {
+    const g = new THREE.Group(), S0 = o.scenes[0];
+    const disc = (col, rx, rz, y, mat) => { const m = new THREE.Mesh(new THREE.CircleGeometry(1, 64), mat || new THREE.MeshLambertMaterial({ color: col })); m.rotation.x = -Math.PI / 2; m.scale.set(rx, rz, 1); m.position.set(LAKE.x, y, LAKE.y); m.receiveShadow = true; g.add(m); return m; };
+    disc("#e6d6a2", LAKE.rx + 15, LAKE.rz + 15, 0.25);
+    disc("#d4c48a", LAKE.rx + 5, LAKE.rz + 5, 0.3);
+    disc("#2a86b4", LAKE.rx, LAKE.rz, 0.38);
+    const wm = disc(null, LAKE.rx - 1, LAKE.rz - 1, 0.8, lakeMat); wm.renderOrder = 2;
+    const sb = new Bld();
+    // 岸邊的石頭
+    for (let k = 0; k < 46; k++) {
+      const a = k / 46 * Math.PI * 2, r = hsh("rock" + k); if (Math.abs(Math.cos(a)) < 0.17) continue;
+      const s = 2.2 + (r % 30) / 10, rr = 3 + (r >>> 4) % 6;
+      sb.ell(shade("#9aa3ad", 0.8 + (r % 25) / 100), s, s * 0.62, s * 0.9, LAKE.x + (LAKE.rx + rr) * Math.cos(a), 0.9, LAKE.y + (LAKE.rz + rr) * Math.sin(a), 0, a, 0);
+    }
+    // 蘆葦（香蒲）
+    for (let k = 0; k < 11; k++) {
+      const a = (k * 33 + 14) * Math.PI / 180; if (Math.abs(Math.cos(a)) < 0.22 || (Math.cos(a) > 0.8 && Math.abs(Math.sin(a)) < 0.5)) continue;
+      const bx = LAKE.x + (LAKE.rx - 2) * Math.cos(a), bz = LAKE.y + (LAKE.rz - 2) * Math.sin(a);
+      for (let j = 0; j < 6; j++) { const r = hsh("reed" + k + "_" + j), ox = ((r % 13) - 6) * 0.9, oz = (((r >>> 5) % 13) - 6) * 0.9, hgt = 11 + (r >>> 9) % 7; sb.cone("#5fae4a", 0.8, hgt, bx + ox, 0.4, bz + oz); sb.cyl("#7a4a22", 0.9, 3, bx + ox, hgt - 1, bz + oz); }
+    }
+    // 睡蓮
+    for (let k = 0; k < 10; k++) {
+      const a = (hsh("la" + k) % 360) * Math.PI / 180, rr = 0.25 + (hsh("lr" + k) % 50) / 100, x = LAKE.x + (LAKE.rx - 18) * rr * Math.cos(a), z = LAKE.y + (LAKE.rz - 14) * rr * Math.sin(a);
+      if (Math.abs(x - BR.x) < 32) continue;
+      sb.cyl("#4fae56", 4.5, 0.25, x, 0.82, z); if (k % 2) sb.ball("#ff8fb8", 1.5, x + 0.8, 1.7, z);
+    }
+    // 岸邊小花
+    for (let k = 0; k < 60; k++) {
+      const r = hsh("fl" + k), a = (r % 360) * Math.PI / 180, sc = 1.12 + ((r >>> 9) % 40) / 100, x = LAKE.x + (LAKE.rx + 15) * sc * Math.cos(a), z = LAKE.y + (LAKE.rz + 15) * sc * Math.sin(a);
+      if (x > 560 && Math.abs(z - 262) < 22) continue; if (Math.hypot(x - STALL.x, z - STALL.y) < 40) continue;
+      sb.cyl("#4fae56", 0.3, 2, x, 0.3, z); sb.ball(["#ff7aa8", "#ffd24a", "#ffffff", "#c77dff", "#ff8a5c"][(r >>> 4) % 5], 1.3, x, 2.6, z);
+    }
+    // 通往湖邊的小徑（從廣場圓環走過來）
+    sb.box("#d8c89a", 132, 0.3, 18, (704 + 572) / 2, 0.1, 262);
+    // 沙灘上的告示牌
+    sb.box("#8a5a2a", 1.6, 12, 1.6, 598, 0, 276); sb.box("#c9965a", 14, 7, 1.4, 598, 9, 276); sb.ell("#2f9fd0", 4.2, 1.8, 1, 596, 12.6, 277.2); sb.cone("#2f9fd0", 1.6, 3, 591, 11, 277.2, 0, 0, -Math.PI / 2);
+    g.add(sb.mesh());
+    // 小木橋（沿著南北方向橫跨湖面，橋面拱起；角色與車子走上去會被抬高）
+    const bb = new Bld(), L = BR.z1 - BR.z0, Ms = 28, hAt = z => BR.peak * Math.sin(Math.PI * (z - BR.z0) / L);
+    for (let k = 0; k < Ms; k++) {
+      const za = BR.z0 + L * k / Ms, zb = BR.z0 + L * (k + 1) / Ms, zc = (za + zb) / 2, ha = hAt(za), hb = hAt(zb), hc = (ha + hb) / 2, a = Math.atan2(hb - ha, zb - za), len = (zb - za) / Math.cos(a);
+      bb.box(k % 2 ? "#b07a3e" : "#a56f34", BR.hw * 2, 1.6, len + 0.5, BR.x, hc - 0.8, zc, -a, 0, 0);
+      for (const s of [-1, 1]) {
+        bb.box("#6b4426", 2.6, 2.6, len + 0.4, BR.x + s * (BR.hw - 1.6), hc - 3.4, zc, -a, 0, 0);                 // 橋下的縱梁
+        bb.box("#7a4a22", 1.3, 1.3, len + 0.4, BR.x + s * (BR.hw - 0.8), hc + 7.2, zc, -a, 0, 0);               // 扶手
+        bb.box("#7a4a22", 1.0, 1.0, len + 0.4, BR.x + s * (BR.hw - 0.8), hc + 3.6, zc, -a, 0, 0);               // 中欄
+        if (k % 2 === 0) { bb.box("#6b4426", 1.8, 8.4, 1.8, BR.x + s * (BR.hw - 0.8), hc + 0.8, zc); bb.ball("#e8c15a", 1.3, BR.x + s * (BR.hw - 0.8), hc + 9.6, zc); }
+      }
+    }
+    for (const u of [0.3, 0.5, 0.7]) for (const s of [-1, 1]) { const z = BR.z0 + L * u; bb.cyl("#6b4426", 1.9, hAt(z) + 3.2, BR.x + s * (BR.hw - 4), -2.4, z); }
+    g.add(bb.mesh());
+    // 湖邊的樹、橋頭路燈
+    [60, 100, 150, 195, 240, 285].forEach((deg, k) => {
+      const a = deg * Math.PI / 180, x = LAKE.x + (LAKE.rx + 60 + (k % 2) * 12) * Math.cos(a), z = LAKE.y + (LAKE.rz + 60 + (k % 3) * 8) * Math.sin(a);
+      const m = MODEL.tree.mk(S0, {}); m.position.set(x, 0, z); m.scale.setScalar(0.85 + (k % 3) * 0.1); g.add(m); solids.push([x - 5, z - 5, x + 5, z + 5]);
+    });
+    for (const z of [BR.z0 - 6, BR.z1 + 6]) for (const s of [-1, 1]) { const x = BR.x + s * (BR.hw + 6), m = MODEL.lamp.mk(S0, {}); m.position.set(x, 0, z); m.scale.setScalar(0.8); g.add(m); solids.push([x - 3, z - 3, x + 3, z + 3]); }
+    // 魚販攤位
+    g.add(stallMesh()); solids.push([STALL.x - 26, STALL.y - 12, STALL.x + 26, STALL.y + 12]);
+    // 湖裡游來游去的魚（裝飾）
+    ["#ff8a5c", "#ffd24a", "#e0a84a", "#9fd3e8", "#ff6a4a", "#7be3d0", "#e58aa8", "#c9b27a"].forEach((col, k) => {
+      const m = fishMesh(col); m.scale.setScalar(0.9); g.add(m);
+      const dir = k % 2 ? 1 : -1, w = 0.00022 * (1 + (k % 3) * 0.35) * dir, rr = 0.3 + (k % 4) * 0.15, A = (LAKE.rx - 24) * rr, B = (LAKE.rz - 18) * rr;
+      lakeAnims.push(t => { const a = k * 0.8 + t * w; m.position.set(LAKE.x + A * Math.cos(a), 0.55, LAKE.y + B * Math.sin(a)); m.rotation.y = Math.atan2(-(B * Math.cos(a) * dir), -(A * Math.sin(a) * dir)); });
+    });
+    worldG.add(g);
+  }
+
   /* ───────── 建立整個住宅區（住戶名單改變時重建）───────── */
   function build() {
-    H = o.houses(); hv = o.houseVer();
+    H = o.houses(); hv = o.houseVer(); Hmap = new Map(H.map(h => [h.uid, h]));
     lots.forEach(unloadLot); lots = [];
     if (worldG) { scene.remove(worldG); dispose(worldG); }
     houseLabels.forEach(x => x.el.remove()); houseLabels = [];
-    worldG = new THREE.Group(); scene.add(worldG); anims = []; markers = []; seats = []; doorOb = null; screenOb = null;
+    worldG = new THREE.Group(); scene.add(worldG); anims = []; lakeAnims = []; markers = []; seats = []; doorOb = null; screenOb = null; stallOb = null; carObjs = []; fishSpots = []; lotPick = [];
     const S0 = o.scenes[0], n = Math.max(1, H.length), kN = Math.ceil(n / 2);
     const roadLen = S_FIRST + (kN - 1) * PITCH + LOT_HALF + 130;
     road = []; { let x = PLAZA.x, y = PLAZA.y + RING_OUT - 6; for (let s = 0; s <= roadLen; s += 10) { road.push({ x, y, s }); const th = heading(s); x += Math.cos(th) * 10; y += Math.sin(th) * 10; } }
@@ -218,7 +353,6 @@ export function createTown(o) {
     const at = s => { const f = clamp(s / 10, 0, road.length - 1.001), i = Math.floor(f), u = f - i, p = road[i], q = road[i + 1]; return { x: p.x + (q.x - p.x) * u, y: p.y + (q.y - p.y) * u }; };
     const proxy = (ob, w, h, d, x, y, z) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), proxyMat); m.position.set(x, y, z); m.visible = false; m.userData.ob = ob; worldG.add(m); lotPick.push(m); };
     const addMarker = (ob, top, mat = markMat) => { const m = new THREE.Mesh(markGeo, mat); m.userData.keep = true; m.visible = false; worldG.add(m); markers.push({ ob, m, top }); };
-    lotPick = [];
     const solids = [];
 
     /* 地面（大草地） */
@@ -264,14 +398,29 @@ export function createTown(o) {
     for (let k = 0; k < 12; k++) { const a = k / 12 * Math.PI * 2; if (Math.abs(Math.atan2(Math.sin(a - Math.PI / 2), Math.cos(a - Math.PI / 2))) < 0.5) continue; const x = PLAZA.x + Math.cos(a) * (RING_OUT + 40), z = PLAZA.y + Math.sin(a) * (RING_OUT + 40), m = MODEL.tree.mk(S0, {}); m.position.set(x, 0, z); m.scale.setScalar(0.8); worldG.add(m); solids.push([x - 5, z - 5, x + 5, z + 5]); }
     houseLabels.push({ el: mkLabel("🏛 公共會議室", "obj"), x: PLAZA.x, y: 62, z: PLAZA.y });
     for (let k = 1; k <= 8; k++) { const [wx, wz] = W(505 + 24 * ((k - 1) % 4), k <= 4 ? 66 : 104), ob = { seat: k, sx: wx, sy: wz, fx: wx, fz: wz }; seats.push(ob); proxy(ob, 12, 18, 12, wx, 9, wz); addMarker(ob, 22, markMat2); }
-    { const [wx, wz] = W(541, 40), [fx, fz] = W(541, 58); screenOb = { screen: 1, sx: fx, sy: fz, fx: wx, fz: wz }; proxy(screenOb, 60 * PK, 40, 12, wx, 22, wz); addMarker(screenOb, 46); }
+    { const [wx, wz] = W(541, 40), [fx0, fz0] = W(541, 58); screenOb = { screen: 1, sx: fx0, sy: fz0, fx: wx, fz: wz }; proxy(screenOb, 60 * PK, 40, 12, wx, 22, wz); addMarker(screenOb, 46); }
 
-    /* 住戶的庭院位置（沿著曲線街道，兩側交錯） */
+    /* 風景湖（水面不能走，只有小木橋可以走過去；湖邊、橋上有釣魚點；岸邊有魚販） */
+    buildLake(solids);
+    for (let j = Math.floor((LAKE.y - LAKE.rz - 8) / CS); j <= Math.ceil((LAKE.y + LAKE.rz + 8) / CS); j++) for (let i = Math.floor((LAKE.x - LAKE.rx - 8) / CS); i <= Math.ceil((LAKE.x + LAKE.rx + 8) / CS); i++) {
+      const cx = i * CS + CS / 2, cz = j * CS + CS / 2, ex = (cx - LAKE.x) / (LAKE.rx + 3), ez = (cz - LAKE.y) / (LAKE.rz + 3);
+      if (ex * ex + ez * ez < 1 && Math.abs(cx - BR.x) > 19) grid[j * GWc + i] = 1;
+    }
+    [20, 75, 135, 205, 255, 315].forEach(deg => {
+      const a = deg * Math.PI / 180, ca = Math.cos(a), sa = Math.sin(a);
+      fishSpots.push({ fishspot: 1, name: "湖畔釣魚點", sx: LAKE.x + (LAKE.rx + 16) * ca, sy: LAKE.y + (LAKE.rz + 16) * sa, wx: LAKE.x + (LAKE.rx - 30) * ca, wy: LAKE.y + (LAKE.rz - 24) * sa });
+    });
+    fishSpots.push({ fishspot: 1, name: "小木橋釣魚點", sx: BR.x - 13, sy: LAKE.y, wx: BR.x - 50, wy: LAKE.y }, { fishspot: 1, name: "小木橋釣魚點", sx: BR.x + 13, sy: LAKE.y, wx: BR.x + 50, wy: LAKE.y });
+    fishSpots.forEach(s => { s.fx = s.sx; s.fz = s.sy; s.r = 14; addMarker(s, 20); });
+    stallOb = { stall: 1, sx: STALL.x, sy: STALL.y + 28, fx: STALL.x, fz: STALL.y, r: 20 }; addMarker(stallOb, 40);
+    houseLabels.push({ el: mkLabel("🎣 湖畔釣魚區", "obj"), x: LAKE.x, y: 26, z: LAKE.y }, { el: mkLabel("🐟 魚販", "obj"), x: STALL.x, y: 40, z: STALL.y });
+
+    /* 住戶的庭院位置（沿著曲線街道，兩側交錯），以及停在路邊的車 */
     H.forEach((h, i) => {
       const k = i >> 1, side = i % 2 ? -1 : 1, s = S_FIRST + k * PITCH, P = at(s), th = heading(s), dx = Math.cos(th), dz = Math.sin(th);
       const nx = -dz * side, nz = dx * side;                     // 指向「遠離道路」
       const tier = clamp(h.tier | 0, 0, 6), deco = clamp(h.deco | 0, 0, 6);
-      const l = { i, h, mine: h.uid === o.uid, tier, M: mapFor(tier, deco), ax: P.x + nx * (EDGE + ZMAX), az: P.y + nz * (EDGE + ZMAX), phi: Math.atan2(-nx, -nz), g: null, built: false, anims: [], proxy: null };
+      const l = { i, h, mine: h.uid === o.uid, tier, M: mapFor(tier, deco), ax: P.x + nx * (EDGE + ZMAX), az: P.y + nz * (EDGE + ZMAX), phi: Math.atan2(-nx, -nz), g: null, built: false, anims: [], proxy: null, cars: [] };
       l.cs = Math.cos(l.phi); l.sn = Math.sin(l.phi);
       const cc = toW(l, 320, (Y0 + Y1) / 2); l.cx = cc.x; l.cz = cc.z;
       lots.push(l);
@@ -288,20 +437,49 @@ export function createTown(o) {
         doorOb = { home: 1, sx: front.x, sy: front.z, fx: hc.x, fz: hc.z };
         addMarker(doorOb, topY + 8);
       }
+      // 這戶的車庫車輛：停在自家門前的路邊（第 3 級房子起有 2 個車位）
+      const ids = (h.cars || []).filter(id => MODEL[id] && CAR_BY[id]).slice(0, tier >= 3 ? 2 : 1);
+      l.cars = ids.map((id, idx) => {
+        const so = s + (idx ? 48 : -48), Q = at(so), tq = heading(so), qx = Math.cos(tq), qz = Math.sin(tq), nqx = -qz * side, nqz = qx * side;
+        const px0 = Q.x + nqx * (ROAD_HW - 17), pz0 = Q.y + nqz * (ROAD_HW - 17), hd = Math.PI / 2 - tq + (side === 1 ? 0 : Math.PI), mod = MODEL[id];
+        const node = mod.mk({}, {}); node.position.set(px0, 0, pz0); node.rotation.y = hd - Math.PI / 2; worldG.add(node);
+        const ob = { sx: px0, sy: pz0, fx: px0, fz: pz0, r: 34 };
+        const cobj = { id, idx, lot: l, mine: l.mine, node, home: { x: px0, z: pz0, h: hd }, ob, hidden: false };
+        ob.car = cobj;
+        const px = new THREE.Mesh(new THREE.BoxGeometry(mod.w + 8, mod.h + 6, 26), proxyMat); px.position.y = (mod.h + 6) / 2; px.visible = false; px.userData.ob = ob; node.add(px); lotPick.push(px);
+        if (l.mine) addMarker(ob, mod.h + 10);
+        carObjs.push(cobj);
+        return cobj;
+      });
     });
+    // 重建後，把「正在開的車」「停在外面的車」對回新的物件
+    const mineCars = carObjs.filter(cc => cc.mine);
+    if (drv) { const nc = mineCars.find(cc => cc.idx === drv.c.idx && cc.id === drv.c.id); if (nc) drv.c = nc; else drv = null; }
+    if (myAway) { const nc = mineCars.find(cc => cc.idx === myAway.c.idx && cc.id === myAway.c.id); if (nc) myAway.c = nc; else myAway = null; }
     solids.forEach(markAA);
-    inter = [doorOb, ...seats, screenOb].filter(Boolean);
+    inter = [doorOb, ...seats, screenOb, ...fishSpots, stallOb, ...mineCars.map(cc => cc.ob)].filter(Boolean);
     if (!doorOb) doorOb = { home: 1, sx: PLAZA.x, sy: PLAZA.y + 70, fx: PLAZA.x, fz: PLAZA.y + 70 };
-    if (blocked(pos.x, pos.y)) pos = { x: doorOb.sx, y: doorOb.sy };
+    if (!drv && blocked(pos.x, pos.y)) pos = { x: doorOb.sx, y: doorOb.sy };
     path = []; near = null; prompt();
     for (const l of lots) if (Math.hypot(pos.x - l.cx, pos.y - l.cz) < SHOW_R) buildLot(l);
   }
-  let lotPick = [];
   const picks = () => lotPick.concat(lots.filter(l => l.built && l.proxy).map(l => l.proxy));
 
+  /* ───────── 互動：回家、開會、開車、釣魚、賣魚 ───────── */
   const screenCat = () => { const cs = o.cats(); return cs.find(x => x.spot === "screen") || cs.find(x => x.type === "mp3") || cs[0] || null; };
   const taken = n => o.others().some(p => p.mode === "sit" && p.seat === n);
   const stand = () => { sitting = null; pendingSit = null; report(); prompt(); };
+  function castAt(b) {
+    fs = { spot: b, phase: "wait", biteAt: performance.now() + 2200 + Math.random() * 4300, endAt: 0 };
+    yaw = Math.atan2(b.wx - pos.x, b.wy - pos.y); path = []; sitting = null; pendingSit = null; prompt(); report();
+  }
+  function stopFish() { fs = null; prompt(); report(); }
+  function reel() {
+    if (!fs || fs.phase !== "bite") return;
+    const f = o.catchFish();
+    if (f) { const m = fishMesh(f.col); m.scale.setScalar(1.3); scene.add(m); fx.push({ m, t0: performance.now(), a: [fs.spot.wx, fs.spot.wy] }); }
+    fs.phase = "wait"; fs.biteAt = performance.now() + 2000 + Math.random() * 4500; prompt();
+  }
   function info(b) {
     if (b.home) return { name: "我的家", acts: [{ label: "回家", fn: () => o.enterHome() }] };
     if (b.seat) {
@@ -310,21 +488,84 @@ export function createTown(o) {
       return { name: `座位 ${b.seat}`, acts: [{ label: "坐下開會", fn: () => { walkTo(b.sx, b.sy); pendingSit = b; } }] };
     }
     if (b.screen) { const cat = screenCat(); if (!cat) return null; const lock = !o.allowed(cat); return { name: cat.name, lock, acts: [{ label: lock ? "申請進入" : "進入學習", fn: () => o.openCat(cat.id) }] }; }
+    if (b.fishspot) {
+      if (fs && fs.spot === b) return fs.phase === "bite"
+        ? { name: "🐟 魚上鉤了！快拉竿！", acts: [{ label: "拉竿！", fn: reel }, { label: "收竿", fn: stopFish }] }
+        : { name: "🎣 釣魚中・等待魚上鉤…", acts: [{ label: "收竿", fn: stopFish }] };
+      return { name: b.name, acts: [{ label: "🎣 拋竿", fn: () => castAt(b) }] };
+    }
+    if (b.stall) { const cnt = o.fishCount(), val = o.fishValue(); return { name: `🐟 魚販・魚簍 ${cnt} 條（約 ${val} coin）`, acts: [{ label: cnt ? `全部賣出 +${val}` : "魚簍是空的", fn: () => o.sellFish() }, { label: "魚簍", fn: () => o.openFish() }] }; }
+    if (b.car) { const cc = b.car; if (!cc.mine || cc.hidden || drv) return null; return { name: `我的${CAR_BY[cc.id].name}`, acts: [{ label: "🚗 上車開走", fn: () => startDrive(cc) }] }; }
     return null;
   }
+  const driveInfo = () => ({ name: `駕駛中・${CAR_BY[drv.c.id].name}`, acts: [{ label: drv.c.id === "car_heli" ? "降落並下車" : "下車", fn: () => { if (drv) { drv.exit = true; drv.target = null; } } }] });
   function prompt() {
-    const p = o.promptEl, i = near && info(near);
+    const p = o.promptEl, i = drv ? driveInfo() : near && info(near);
     if (!i) { p.classList.add("hidden"); p.innerHTML = ""; return; }
     p.innerHTML = `<span>${i.lock ? "🔒 " : ""}${o.esc(i.name)}</span><div class="g-acts">${i.acts.map((a, k) => `<button type="button" class="btn btn-primary btn-small" data-k="${k}">${o.esc(a.label)}</button>`).join("")}</div>`;
     p.classList.remove("hidden"); p.querySelectorAll("button").forEach(b => b.onclick = () => i.acts[Number(b.dataset.k)].fn());
   }
+  const csNow = () => myAway ? { i: myAway.c.idx, x: r1(myAway.x), y: r1(myAway.z), h: r1(myAway.h) } : {};
   function report() {
-    lastBeat = performance.now(); const tg = path.length ? path[path.length - 1] : pos;
-    o.report({ x: pos.x, y: pos.y, tx: tg.x, ty: tg.y, yaw, mode: sitting ? "sit" : "idle", seat: sitting ? sitting.seat : 0 });
+    lastBeat = performance.now();
+    if (drv) {
+      const a = drv.target ? drv.target : { x: drv.x + Math.sin(drv.h) * (drv.v * 1.2 + 8), y: drv.y + Math.cos(drv.h) * (drv.v * 1.2 + 8) };
+      o.report({ x: drv.x, y: drv.y, tx: a.x, ty: a.y, yaw: drv.h, mode: "drive", seat: 0, cs: { i: drv.c.idx } });
+    } else if (fs) o.report({ x: pos.x, y: pos.y, tx: fs.spot.wx, ty: fs.spot.wy, yaw, mode: "fish", seat: 0, cs: csNow() });
+    else { const tg = path.length ? path[path.length - 1] : pos; o.report({ x: pos.x, y: pos.y, tx: tg.x, ty: tg.y, yaw, mode: sitting ? "sit" : "idle", seat: sitting ? sitting.seat : 0, cs: csNow() }); }
   }
-  function walkTo(x, y) { sitting = null; pendingSit = null; path = findPath(pos.x, pos.y, x, y); near = null; prompt(); report(); }
+  function walkTo(x, y) { if (drv) return; fs = null; sitting = null; pendingSit = null; path = findPath(pos.x, pos.y, x, y); near = null; prompt(); report(); }
 
-  /* 操作：點一下走過去／互動；拖曳旋轉與俯仰；雙指或滾輪縮放 */
+  /* ── 開車 ── */
+  function startDrive(cc) {
+    if (drv) return;
+    fs = null; sitting = null; pendingSit = null; path = []; near = null;
+    const st = myAway && myAway.c === cc ? myAway : { x: cc.home.x, z: cc.home.z, h: cc.home.h };
+    drv = { c: cc, x: st.x, y: st.z, h: st.h, v: 0, target: null, exit: false, lift: 0 };
+    myAway = null; pos.x = drv.x; pos.y = drv.y; prompt(); report();
+  }
+  function finishExit() {
+    const D = drv, cc = D.c, dh = Math.hypot(D.x - cc.home.x, D.y - cc.home.z);
+    myAway = dh < 70 ? null : { c: cc, x: D.x, z: D.y, h: D.h };
+    const rx = Math.cos(D.h), rz = -Math.sin(D.h), fx0 = Math.sin(D.h), fz0 = Math.cos(D.h);
+    const cand = [[rx, rz], [-rx, -rz], [-fx0, -fz0], [fx0, fz0]].map(([a, b]) => ({ x: D.x + a * 26, y: D.y + b * 26 }));
+    const spot = cand.find(p => !blocked(p.x, p.y)) || cand[0];
+    pos.x = spot.x; pos.y = spot.y; yaw = D.h; drv = null; path = []; near = null; prompt(); report();
+  }
+  function driveStep(dt, t) {
+    const D = drv, id = D.c.id, heli = id === "car_heli", sp = DRV[id] || DRV.def, maxV = sp.v;
+    let want = 0;
+    if (D.target) {
+      const dx = D.target.x - D.x, dz = D.target.y - D.y, dist = Math.hypot(dx, dz);
+      if (dist < 6) D.target = null;
+      else {
+        let da = Math.atan2(dx, dz) - D.h; while (da > Math.PI) da -= 2 * Math.PI; while (da < -Math.PI) da += 2 * Math.PI;
+        const rate = sp.t * (0.35 + 0.65 * Math.min(1, D.v / maxV)); D.h += Math.sign(da) * Math.min(Math.abs(da), rate * dt);
+        want = Math.abs(da) < 0.9 ? maxV : maxV * 0.25; if (dist < 40) want = Math.min(want, Math.max(25, dist * 1.6));
+      }
+    }
+    if (heli) { const up = D.target || D.v > 8; D.lift += ((up ? 22 : 0) - D.lift) * Math.min(1, dt * 3); if (D.lift < 10) want = 0; }
+    D.v += clamp(want - D.v, -240 * dt, 160 * dt);
+    if (D.v > 0.5) {
+      const nx = D.x + Math.sin(D.h) * D.v * dt, nz = D.y + Math.cos(D.h) * D.v * dt;
+      if (!carBlocked(nx, nz, heli)) { D.x = nx; D.y = nz; }
+      else if (!carBlocked(nx, D.y, heli)) { D.x = nx; D.v *= 0.7; }
+      else if (!carBlocked(D.x, nz, heli)) { D.y = nz; D.v *= 0.7; }
+      else { D.v = 0; D.target = null; }
+    }
+    pos.x = D.x; pos.y = D.y;
+    const bump = D.v > 5 ? Math.sin(t / 55) * 0.3 * (D.v / maxV) : 0, e = elev(D.x, D.y);
+    D.c.node.position.set(D.x, e + D.lift + bump, D.y); D.c.node.rotation.y = D.h - Math.PI / 2;
+    if (D.exit && D.v < 2 && D.lift < 1) finishExit();
+    return { bump, e };
+  }
+  // 貓咪坐進車裡（我自己與其他玩家共用）
+  function rideCat(rig0, id, x, z, h, lift, bump, t, e) {
+    const Rd = RIDE[id] || { sx: 0, top: 10, k: 0.45 }, fx0 = Math.sin(h), fz0 = Math.cos(h);
+    rig0.root.scale.setScalar(Rd.k); rig0.root.position.set(x + fx0 * Rd.sx, e + lift + bump + Rd.top - 11.1 * Rd.k, z + fz0 * Rd.sx); rig0.root.rotation.y = h; rig0.update(t, false, true);
+  }
+
+  /* 操作：點一下走過去／互動／開車前往；拖曳旋轉與俯仰；雙指或滾輪縮放 */
   c.style.touchAction = "none";
   c.addEventListener("pointerdown", e => {
     ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY }); try { c.setPointerCapture(e.pointerId); } catch (_) { /* 忽略 */ }
@@ -344,6 +585,7 @@ export function createTown(o) {
   function activate(b) { if (near === b && !path.length) { const i = info(b); if (i) i.acts[0].fn(); return; } walkTo(b.sx, b.sy); if (b.seat) pendingSit = b; }
   function tap(e) {
     const r = c.getBoundingClientRect(); ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1); ray.setFromCamera(ndc, cam);
+    if (drv) { if (!drv.exit && ray.ray.intersectPlane(gPlane, hitV)) { drv.target = { x: hitV.x, y: hitV.z }; report(); } return; }
     for (const h of ray.intersectObjects(picks(), true)) { const b = h.object.userData.ob; if (b && info(b)) { activate(b); return; } }
     if (ray.ray.intersectPlane(gPlane, hitV)) walkTo(hitV.x, hitV.z);
   }
@@ -352,26 +594,57 @@ export function createTown(o) {
   const compass = root.querySelector("#gCompass");
   if (compass) compass.onclick = () => { angT = Math.round(angT / (2 * Math.PI)) * 2 * Math.PI; pitT = P0; Zt = 1; };
 
-  /* 其他在線玩家 */
+  /* 其他在線玩家（走路、坐著、開車、釣魚） */
+  const removeCar = e => { if (e.car) { scene.remove(e.car); free3(e.car); e.car = null; e.carId = ""; } };
   function syncPeers(dt, t) {
-    const ids = new Set();
+    const ids = new Set(); peerNow.clear();
     for (const p of o.others()) {
-      ids.add(p.uid); let e = peers.get(p.uid);
-      if (!e) { e = { pos: { x: p.x, y: p.y }, path: [], yaw: p.yaw, fyaw: p.yaw, ver: -1, key: "", rig: null, mode: "idle", seat: 0, el: mkLabel(p.name, "who") }; peers.set(p.uid, e); }
+      ids.add(p.uid); peerNow.set(p.uid, p); let e = peers.get(p.uid);
+      if (!e) { e = { pos: { x: p.x, y: p.y }, path: [], yaw: p.yaw, fyaw: p.yaw, ver: -1, key: "", rig: null, mode: "idle", seat: 0, el: mkLabel(p.name, "who"), car: null, carId: "", dh: p.yaw, dv: 0, dt: { x: p.x, y: p.y }, rod: null, prev: "idle" }; peers.set(p.uid, e); }
       if (e.key !== p.key) { if (e.rig) { scene.remove(e.rig.root); free3(e.rig.root); } e.rig = buildCat(p.look); e.rig.root.scale.setScalar(CAT_S); scene.add(e.rig.root); e.key = p.key; }
-      if (e.ver !== p.t) {
-        e.ver = p.t; e.mode = p.mode; e.seat = p.seat; e.fyaw = p.yaw;
-        if (Math.hypot(e.pos.x - p.x, e.pos.y - p.y) > 120) { e.pos.x = p.x; e.pos.y = p.y; }
-        e.path = Math.hypot(p.tx - e.pos.x, p.ty - e.pos.y) > 3 ? findPath(e.pos.x, e.pos.y, p.tx, p.ty) : [];
+      const hh = Hmap.get(p.uid), cid = (hh && hh.cars || [])[(p.cs && p.cs.i) | 0], drive = p.mode === "drive" && cid && MODEL[cid] ? cid : null;
+      const mode = drive ? "drive" : p.mode === "fish" ? "fish" : p.mode === "sit" ? "sit" : "idle";
+      if (e.prev !== mode) { if (mode === "idle" || mode === "sit" || mode === "fish") { e.pos.x = p.x; e.pos.y = p.y; e.path = []; } e.prev = mode; }
+      let mv = false, ty = e.yaw, sit = false, ev = elev(e.pos.x, e.pos.y);
+      if (drive) {
+        if (e.carId !== drive) { removeCar(e); e.car = MODEL[drive].mk({}, {}); e.carId = drive; scene.add(e.car); e.dv = 0; }
+        if (e.ver !== p.t) { e.ver = p.t; e.dt = { x: p.tx, y: p.ty }; if (Math.hypot(e.pos.x - p.x, e.pos.y - p.y) > 80) { e.pos.x = p.x; e.pos.y = p.y; e.dh = p.yaw; } }
+        const sp = DRV[drive] || DRV.def, dx = e.dt.x - e.pos.x, dz = e.dt.y - e.pos.y, dist = Math.hypot(dx, dz);
+        let want = 0;
+        if (dist > 6) { let da = Math.atan2(dx, dz) - e.dh; while (da > Math.PI) da -= 2 * Math.PI; while (da < -Math.PI) da += 2 * Math.PI; e.dh += Math.sign(da) * Math.min(Math.abs(da), sp.t * dt); want = Math.min(sp.v, dist * 2); }
+        e.dv += clamp(want - e.dv, -240 * dt, 160 * dt); e.pos.x += Math.sin(e.dh) * e.dv * dt; e.pos.y += Math.cos(e.dh) * e.dv * dt; ev = elev(e.pos.x, e.pos.y);
+        e.car.position.set(e.pos.x, ev, e.pos.y); e.car.rotation.y = e.dh - Math.PI / 2; e.yaw = e.dh;
+        rideCat(e.rig, drive, e.pos.x, e.pos.y, e.dh, 0, 0, t, ev);
+      } else {
+        removeCar(e); e.rig.root.scale.setScalar(CAT_S);
+        if (e.ver !== p.t) {
+          e.ver = p.t; e.mode = mode; e.seat = p.seat; e.fyaw = p.yaw;
+          if (Math.hypot(e.pos.x - p.x, e.pos.y - p.y) > 120) { e.pos.x = p.x; e.pos.y = p.y; }
+          const gx = mode === "fish" ? p.x : p.tx, gy = mode === "fish" ? p.y : p.ty;
+          e.path = Math.hypot(gx - e.pos.x, gy - e.pos.y) > 3 ? findPath(e.pos.x, e.pos.y, gx, gy) : [];
+        }
+        if (e.path.length) { const q = e.path[0], dx = q.x - e.pos.x, dy = q.y - e.pos.y, d = Math.hypot(dx, dy), st = SPEED * dt; mv = true; if (d > 0.01) ty = Math.atan2(dx, dy); if (d <= st) { e.pos.x = q.x; e.pos.y = q.y; e.path.shift(); } else { e.pos.x += dx / d * st; e.pos.y += dy / d * st; } }
+        sit = !mv && mode === "sit"; if (sit || (!mv && mode === "fish")) ty = e.fyaw;
+        let dy2 = ty - e.yaw; while (dy2 > Math.PI) dy2 -= 2 * Math.PI; while (dy2 < -Math.PI) dy2 += 2 * Math.PI; e.yaw += dy2 * 0.25;
+        ev = elev(e.pos.x, e.pos.y);
+        e.rig.update(t, mv, sit); e.rig.root.position.set(e.pos.x, ev, e.pos.y); e.rig.root.rotation.y = e.yaw;
       }
-      let mv = false, ty = e.yaw;
-      if (e.path.length) { const q = e.path[0], dx = q.x - e.pos.x, dy = q.y - e.pos.y, d = Math.hypot(dx, dy), st = SPEED * dt; mv = true; if (d > 0.01) ty = Math.atan2(dx, dy); if (d <= st) { e.pos.x = q.x; e.pos.y = q.y; e.path.shift(); } else { e.pos.x += dx / d * st; e.pos.y += dy / d * st; } }
-      const sit = !mv && e.mode === "sit"; if (sit) ty = e.fyaw;
-      let dy2 = ty - e.yaw; while (dy2 > Math.PI) dy2 -= 2 * Math.PI; while (dy2 < -Math.PI) dy2 += 2 * Math.PI; e.yaw += dy2 * 0.25;
-      e.rig.update(t, mv, sit); e.rig.root.position.set(e.pos.x, 0, e.pos.y); e.rig.root.rotation.y = e.yaw;
-      place(e.el, e.pos.x, 21, e.pos.y, Math.hypot(pos.x - e.pos.x, pos.y - e.pos.y) < 500);
+      // 釣竿
+      if (mode === "fish" && !mv) { if (!e.rod) { e.rod = mkRod(); scene.add(e.rod); } e.rod.visible = true; e.rod.userData.upd(e.pos.x, ev, e.pos.y, e.yaw, p.tx, p.ty, t, false); }
+      else if (e.rod) e.rod.visible = false;
+      place(e.el, e.pos.x, 21 + ev, e.pos.y, Math.hypot(pos.x - e.pos.x, pos.y - e.pos.y) < 500);
     }
-    for (const [id, e] of peers) if (!ids.has(id)) { if (e.rig) { scene.remove(e.rig.root); free3(e.rig.root); } e.el.remove(); peers.delete(id); }
+    for (const [id, e] of peers) if (!ids.has(id)) { if (e.rig) { scene.remove(e.rig.root); free3(e.rig.root); } removeCar(e); if (e.rod) { scene.remove(e.rod); freeRod(e.rod); } e.el.remove(); peers.delete(id); }
+  }
+  // 停在路邊／停在外面的車（含其他玩家停在外面的車）；正在被開的車不在這裡畫
+  function syncCars() {
+    for (const cc of carObjs) {
+      let x = cc.home.x, z = cc.home.z, h = cc.home.h, vis = true;
+      if (cc.mine) { if (drv && drv.c === cc) vis = false; else if (myAway && myAway.c === cc) { x = myAway.x; z = myAway.z; h = myAway.h; } }
+      else { const p = peerNow.get(cc.lot.h.uid), cs = p && p.cs; if (p && cs && (cs.i | 0) === cc.idx) { if (p.mode === "drive") vis = false; else if (typeof cs.x === "number") { x = cs.x; z = cs.y; h = cs.h || 0; } } }
+      cc.hidden = !vis; const near2 = Math.hypot(pos.x - x, pos.y - z) < 1100; cc.node.visible = vis && near2;
+      if (vis) { cc.node.position.set(x, elev(x, z), z); cc.node.rotation.y = h - Math.PI / 2; cc.ob.sx = x; cc.ob.sy = z; cc.ob.fx = x; cc.ob.fz = z; }
+    }
   }
 
   /* 依距離建立／釋放住戶庭院，並更新動畫 */
@@ -386,6 +659,7 @@ export function createTown(o) {
   }
   function areaOf(inPav) {
     if (Math.hypot(pos.x - PLAZA.x, pos.y - PLAZA.y) < RING_OUT + 14) return inPav ? "公共會議室" : "中央廣場";
+    const ex = (pos.x - LAKE.x) / (LAKE.rx + 60), ez = (pos.y - LAKE.y) / (LAKE.rz + 60); if (ex * ex + ez * ez < 1) return "湖畔";
     for (const l of lots) { const dx = pos.x - l.ax, dz = pos.y - l.az, lx = dx * l.cs - dz * l.sn, lz = dx * l.sn + dz * l.cs; if (Math.abs(lx) <= LOT_HALF && lz >= -5 && lz <= ZMAX) return l.mine ? "我的家" : (l.h.name || "住戶") + "的家"; }
     return "社區街道";
   }
@@ -398,16 +672,30 @@ export function createTown(o) {
     if (o.houseVer() !== hv) build();
     const w = c.clientWidth, h = c.clientHeight; if (w && h && (w !== cw || h !== ch)) { cw = w; ch = h; renderer.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix(); }
     ang += (angT - ang) * 0.25; Z += (Zt - Z) * 0.25; pit += (pitT - pit) * 0.25;
-    let moving = false;
-    if (path.length) {
-      const p = path[0], dx = p.x - pos.x, dy = p.y - pos.y, d = Math.hypot(dx, dy), st = SPEED * dt; moving = true; wasMoving = true;
-      if (d > 0.01) yaw = Math.atan2(dx, dy);
-      if (d <= st) { pos.x = p.x; pos.y = p.y; path.shift(); } else { pos.x += dx / d * st; pos.y += dy / d * st; }
-    } else if (wasMoving) { wasMoving = false; report(); }
-    if (!moving && pendingSit) { const s = pendingSit; pendingSit = null; if (Math.hypot(pos.x - s.sx, pos.y - s.sy) < 14 && !taken(s.seat)) { sitting = s; pos.x = s.sx; pos.y = s.sy; yaw = s.seat >= 5 ? Math.PI : 0; near = s; prompt(); report(); } }
-    if (performance.now() - lastBeat > BEAT) report();
+    let moving = false, bump = 0, ev = 0;
+    if (drv) { const r = driveStep(dt, t); bump = r.bump; ev = r.e; }
+    else {
+      if (path.length) {
+        const p = path[0], dx = p.x - pos.x, dy = p.y - pos.y, d = Math.hypot(dx, dy), st = SPEED * dt; moving = true; wasMoving = true;
+        if (d > 0.01) yaw = Math.atan2(dx, dy);
+        if (d <= st) { pos.x = p.x; pos.y = p.y; path.shift(); } else { pos.x += dx / d * st; pos.y += dy / d * st; }
+      } else if (wasMoving) { wasMoving = false; report(); }
+      if (!moving && pendingSit) { const s = pendingSit; pendingSit = null; if (Math.hypot(pos.x - s.sx, pos.y - s.sy) < 14 && !taken(s.seat)) { sitting = s; pos.x = s.sx; pos.y = s.sy; yaw = s.seat >= 5 ? Math.PI : 0; near = s; prompt(); report(); } }
+      ev = elev(pos.x, pos.y);
+    }
+    const nowMs = performance.now();
+    if (nowMs - lastBeat > (drv ? 900 : BEAT)) report();
+    // 釣魚：等魚上鉤 → 魚上鉤（有 1.7 秒可以拉竿）→ 沒拉就跑掉，繼續等
+    if (fs) {
+      if (fs.phase === "wait" && nowMs >= fs.biteAt) { fs.phase = "bite"; fs.endAt = nowMs + 1700; prompt(); }
+      else if (fs.phase === "bite" && nowMs >= fs.endAt) { fs.phase = "wait"; fs.biteAt = nowMs + 2500 + Math.random() * 4500; prompt(); o.note("魚跑掉了…"); }
+    }
     let n = null;
-    if (sitting) n = sitting; else if (!moving) { let bd = 16; for (const b of inter) { const d = Math.hypot(pos.x - b.sx, pos.y - b.sy); if (d < bd && info(b)) { bd = d; n = b; } } }
+    if (!drv) {
+      if (sitting) n = sitting;
+      else if (fs) n = fs.spot;
+      else if (!moving) { let bd = 1e9; for (const b of inter) { const d = Math.hypot(pos.x - b.sx, pos.y - b.sy); if (d < (b.r || 16) && d < bd && info(b)) { bd = d; n = b; } } }
+    }
     if (n !== near) { near = n; prompt(); }
     const occ = seats.map(s => taken(s.seat) ? 1 : 0).join(""); if (occ !== lastOcc) { lastOcc = occ; prompt(); }
     const inPav = Math.abs(pos.x - PLAZA.x) < 85 * PK + 12 && Math.abs(pos.y - PLAZA.y) < 58 * PK + 12;
@@ -417,26 +705,59 @@ export function createTown(o) {
     // 我的角色
     const L = o.look(), l2 = L.fur ? L : { ...L, fur: { color: L.skin.color } }, lk = [l2.skin.id, l2.fur?.id, l2.hair?.id, l2.outfit.id, l2.acc?.id].join("|");
     if (lk !== myKey) { if (myRig) { scene.remove(myRig.root); free3(myRig.root); } myRig = buildCat(l2); myRig.root.scale.setScalar(CAT_S); myKey = lk; scene.add(myRig.root); }
-    myRig.update(t, moving, !!sitting); myRig.root.position.set(pos.x, 0, pos.y);
-    let dy = yaw - myRig.root.rotation.y; while (dy > Math.PI) dy -= 2 * Math.PI; while (dy < -Math.PI) dy += 2 * Math.PI; myRig.root.rotation.y += dy * 0.25;
-    syncPeers(dt, t); if (Math.hypot(pos.x - PLAZA.x, pos.y - PLAZA.y) < 600) anims.forEach(f => f(t));
-    wtex.offset.x = (t / 4000) % 1; wtex.offset.y = (t / 6000) % 1;
+    if (drv) rideCat(myRig, drv.c.id, drv.x, drv.y, drv.h, drv.lift, bump, t, ev);
+    else {
+      myRig.root.scale.setScalar(CAT_S); myRig.update(t, moving, !!sitting); myRig.root.position.set(pos.x, ev, pos.y);
+      let dy = yaw - myRig.root.rotation.y; while (dy > Math.PI) dy -= 2 * Math.PI; while (dy < -Math.PI) dy += 2 * Math.PI; myRig.root.rotation.y += dy * 0.25;
+    }
+    // 釣竿與飛起來的魚
+    if (!myRod) { myRod = mkRod(); scene.add(myRod); }
+    if (fs && !drv) { myRod.visible = true; myRod.userData.upd(pos.x, ev, pos.y, yaw, fs.spot.wx, fs.spot.wy, t, fs.phase === "bite"); } else myRod.visible = false;
+    for (let i = fx.length - 1; i >= 0; i--) {
+      const f = fx[i], u = (nowMs - f.t0) / 750;
+      if (u >= 1) { scene.remove(f.m); free3(f.m); fx.splice(i, 1); continue; }
+      f.m.position.set(f.a[0] + (pos.x - f.a[0]) * u, ev + 2 + 16 * Math.sin(Math.PI * u), f.a[1] + (pos.y - f.a[1]) * u); f.m.rotation.set(0, Math.atan2(-(pos.y - f.a[1]), pos.x - f.a[0]), u * 7);
+    }
+    syncPeers(dt, t); syncCars();
+    if (Math.hypot(pos.x - PLAZA.x, pos.y - PLAZA.y) < 600) anims.forEach(f => f(t));
+    if (Math.hypot(pos.x - LAKE.x, pos.y - LAKE.y) < 520) lakeAnims.forEach(f => f(t));
+    wtex.offset.x = (t / 4000) % 1; wtex.offset.y = (t / 6000) % 1; ltex.offset.x = (t / 5200) % 1; ltex.offset.y = (t / 7400) % 1;
     // 相機
-    const D = 210 / Z, cp = Math.cos(pit), sp = Math.sin(pit);
-    cam.position.set(pos.x + Math.sin(ang) * cp * D, 10 + sp * D, pos.y + Math.cos(ang) * cp * D); cam.lookAt(pos.x - Math.sin(ang) * 14, 6, pos.y - Math.cos(ang) * 14); cam.updateMatrixWorld();
+    const D = (drv ? 270 : 210) / Z, cp = Math.cos(pit), sp = Math.sin(pit);
+    cam.position.set(pos.x + Math.sin(ang) * cp * D, 10 + ev + sp * D, pos.y + Math.cos(ang) * cp * D); cam.lookAt(pos.x - Math.sin(ang) * 14, 6 + ev, pos.y - Math.cos(ang) * 14); cam.updateMatrixWorld();
     sun.position.set(pos.x + 120, 240, pos.y + 90); sun.target.position.set(pos.x, 0, pos.y); sun.target.updateMatrixWorld();
     // 箭頭與名牌
     const bn = Math.sin(t / 250) * 1.6;
-    for (const { ob, m, top } of markers) { const show = !!info(ob); m.visible = show; if (show) m.position.set(ob.fx, top + bn, ob.fz); }
+    for (const { ob, m, top } of markers) {
+      let show = !drv && !!info(ob);
+      if (show && ob.fishspot) show = !(fs && fs.spot === ob) && Math.hypot(pos.x - ob.fx, pos.y - ob.fz) < 260;
+      m.visible = show; if (show) m.position.set(ob.fx, top + bn + elev(ob.fx, ob.fz), ob.fz);
+    }
     for (const l of houseLabels) place(l.el, l.x, l.y, l.z, Math.hypot(pos.x - l.x, pos.y - l.z) < 380);
-    if (myEl) place(myEl, pos.x, 21, pos.y);
+    if (myEl) place(myEl, pos.x, (drv ? 24 : 21) + ev, pos.y);
     if (compass) compass.firstElementChild.style.transform = `rotate(${ang}rad)`;
     renderer.render(scene, cam);
   }
 
+  /* 出生點／快速前往 */
+  const standNear = cc => { const x = cc.ob.sx, z = cc.ob.sy, hd = cc.home.h, rx = Math.cos(hd), rz = -Math.sin(hd); const cand = [[rx, rz], [-rx, -rz]].map(([a, b]) => ({ x: x + a * 28, y: z + b * 28 })); return cand.find(p => !blocked(p.x, p.y)) || cand[0]; };
+  const myCar = () => carObjs.find(cc => cc.mine);
+  const carSpotFor = name => {
+    if (name === "meeting") return { x: PLAZA.x, y: PLAZA.y + 70 };
+    if (name === "lake") return { x: LAKE.x + LAKE.rx + 52, y: 262 };
+    const cc = myCar(); return cc ? { x: cc.home.x, y: cc.home.z } : { x: PLAZA.x, y: PLAZA.y + 70 };
+  };
+
   myEl = mkLabel(o.myName || "我", "who me");
   build();
-  { const sp = o.spawn === "meeting" ? { x: PLAZA.x, y: PLAZA.y + 70 } : { x: doorOb.sx, y: doorOb.sy }; pos = { x: sp.x, y: sp.y }; yaw = 0; }
+  {
+    let sp;
+    if (o.spawn === "meeting") sp = { x: PLAZA.x, y: PLAZA.y + 70 };
+    else if (o.spawn === "lake") sp = { x: fishSpots[0].sx, y: fishSpots[0].sy };
+    else if (o.spawn === "car" && myCar()) sp = standNear(myCar());
+    else sp = { x: doorOb.sx, y: doorOb.sy };
+    pos = { x: sp.x, y: sp.y }; yaw = 0;
+  }
   manageLots(0, 99);
   return {
     start() { if (!raf) { last = 0; lastBeat = 0; raf = requestAnimationFrame(frame); } },
@@ -444,11 +765,19 @@ export function createTown(o) {
     beat() { report(); },
     destroy() {
       cancelAnimationFrame(raf); raf = 0; ac.abort();
-      peers.forEach(e => { if (e.rig) { scene.remove(e.rig.root); free3(e.rig.root); } e.el.remove(); }); peers.clear();
+      peers.forEach(e => { if (e.rig) { scene.remove(e.rig.root); free3(e.rig.root); } removeCar(e); if (e.rod) { scene.remove(e.rod); freeRod(e.rod); } e.el.remove(); }); peers.clear();
+      fx.forEach(f => { scene.remove(f.m); free3(f.m); }); fx = [];
+      if (myRod) { scene.remove(myRod); freeRod(myRod); }
       houseLabels.forEach(l => l.el.remove()); myEl?.remove(); if (myRig) free3(myRig.root);
-      lots.forEach(unloadLot); if (worldG) dispose(worldG); wtex.dispose(); waterMat.dispose(); renderer.dispose();
+      lots.forEach(unloadLot); if (worldG) dispose(worldG); wtex.dispose(); ltex.dispose(); waterMat.dispose(); lakeMat.dispose(); renderer.dispose();
     },
     refresh() { if (o.houseVer() !== hv) build(); prompt(); },
-    goto(name) { if (name === "meeting") walkTo(PLAZA.x, PLAZA.y + 70); else walkTo(doorOb.sx, doorOb.sy); }
+    goto(name) {
+      if (drv) { if (!drv.exit) { drv.target = carSpotFor(name); report(); } return; }
+      if (name === "meeting") walkTo(PLAZA.x, PLAZA.y + 70);
+      else if (name === "lake") walkTo(fishSpots[0].sx, fishSpots[0].sy);
+      else if (name === "car" && myCar()) { const p = standNear(myCar()); walkTo(p.x, p.y); }
+      else walkTo(doorOb.sx, doorOb.sy);
+    }
   };
 }

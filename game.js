@@ -44,7 +44,7 @@ export const ITEMS = [
   A("acc_halo", "鑽石光環", "halo", 400, 7), A("acc_crn", "皇冠", "crown", 800, 11)
 ];
 const byId = Object.fromEntries(ITEMS.map(i => [i.id, i]));
-// L.skin＝品種（含 breed）、L.fur＝毛色（含 color）；cat.js 的 drawChar 直接使用
+// L.skin＝品種（含 breed）、L.fur＝毛色（含 color）
 const look = e => ({ skin: byId[e.breed] || byId.breed_tabby, fur: byId[e.skin] || byId.skin_1, hair: byId[e.hair] || null, outfit: byId[e.outfit] || byId.outfit_tee, acc: byId[e.accessory] || null });
 
 /* ═════════ 狀態 ═════════ */
@@ -52,7 +52,7 @@ let db, toast, esc, run;
 let user = null, admin = false, state = null, rank = 0, rewards = [], myReqs = [];
 let adCat = null, adLessons = [], doneMap = {};   // 裝潢廣告：指定分類、其課程、我已學完的課程
 let cats = [], access = {};           // 場景用：學習分類與我的分類權限
-let world = null, worldCanvas = null, waterT = 0;
+let world = null, worldCanvas = null, waterT = 0, noteT = 0;
 let tab = "style", slotTab = "breed", saveT = null, dirty = false, pend = { coins: 0, earn: 0 };
 let lastTick = 0, acc = 0;
 const $ = id => document.getElementById(id);
@@ -60,6 +60,7 @@ const dstr = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0"
 const today = () => dstr(new Date());
 const secs = t => (t && typeof t.seconds === "number" ? t.seconds : 0);
 const sortKey = x => typeof x.order === "number" ? x.order : 1e12 + secs(x.createdAt);
+const gameOpen = () => { const v = $("view-game"); return !!v && !v.classList.contains("hidden"); };
 const defaults = () => ({
   coins: 0, totalEarned: 0, streak: 0, lastLogin: "", rankClaimed: 0,
   owned: ITEMS.filter(i => i.price === 0 && !i.minRank).map(i => i.id).concat(CARS.filter(c => c.price === 0 && !c.minRank).map(c => c.id)),
@@ -68,8 +69,26 @@ const defaults = () => ({
   water: WATER_MAX, waterAt: 0, garden: {}, deco: 0, decoUsed: {}
 });
 export function init(o) { ({ db, toast, esc, run } = o); }
-export function reset() { clearInterval(waterT); world?.destroy(); world = null; worldCanvas = null; user = null; admin = false; state = null; rank = 0; rewards = []; myReqs = []; cats = []; access = {}; adCat = null; adLessons = []; doneMap = {}; pend = { coins: 0, earn: 0 }; dirty = false; }
+export function reset() { clearInterval(waterT); world?.destroy(); world = null; worldCanvas = null; user = null; admin = false; state = null; rank = 0; rewards = []; myReqs = []; cats = []; access = {}; adCat = null; adLessons = []; doneMap = {}; pend = { coins: 0, earn: 0 }; dirty = false; const st = document.querySelector("#view-game .game-stage"); if (st) st.innerHTML = ""; }
 const ensureDay = () => { if (state.day?.d !== today()) { state.day = { d: today(), lessons: 0, notes: 0, listenCoins: 0 }; dirty = true; } };
+
+// 遊戲畫面內的提示訊息（不在遊戲畫面時，退回使用全站提示）
+function note(msg) {
+  const el = $("gToast");
+  if (!el || !gameOpen()) { toast(msg); return; }
+  el.textContent = msg; el.classList.add("show"); clearTimeout(noteT); noteT = setTimeout(() => el.classList.remove("show"), 2800);
+}
+// 遊戲畫面內的確認視窗（取代瀏覽器的 confirm）
+function ask(msg) {
+  return new Promise(res => {
+    const d = $("gDlg");
+    if (!d || !gameOpen()) { res(confirm(msg)); return; }
+    d.innerHTML = `<div class="g-dlg-card"><p>${esc(msg).replace(/\n/g, "<br>")}</p><div class="g-dlg-act"><button type="button" class="btn btn-ghost btn-small" data-n>取消</button><button type="button" class="btn btn-primary btn-small" data-y>確定</button></div></div>`;
+    d.classList.remove("hidden");
+    const done = v => { d.classList.add("hidden"); d.innerHTML = ""; res(v); };
+    d.querySelector("[data-y]").onclick = () => done(true); d.querySelector("[data-n]").onclick = () => done(false);
+  });
+}
 
 // 分類是否可進入（規則與 app.js 相同：營養課程／需審核分類要先核准）
 const needsApproval = c => c.type === "nutrition" || !!c.requiresApproval;
@@ -107,7 +126,7 @@ export async function load(u, isAdm) {
   await loadAds();
   ensureDay(); dailyLogin(); rankBonus();
   if (dirty) schedule();
-  paintHud(); if (!$("view-game")?.classList.contains("hidden")) paintPanel();
+  paintHud(); if (gameOpen()) paintPanel();
   world?.refresh();
 }
 const schedule = () => { clearTimeout(saveT); saveT = setTimeout(flush, 1500); };
@@ -124,7 +143,7 @@ export async function flush() {
 function award(n, why) {
   if (!state || n <= 0) return;
   state.coins += n; state.totalEarned += n; pend.coins += n; pend.earn += n; dirty = true; schedule();
-  toast(`+${n} coin　${why}`); popup(n); paintHud();
+  note(`+${n} coin　${why}`); popup(n); paintHud();
 }
 function dailyLogin() {
   const d = today(); if (state.lastLogin === d) return;
@@ -177,9 +196,9 @@ function waterPlot(i, amount) {
   const slot = state.garden[i]; if (!slot) return;
   const P = PLANT_BY[slot.p], cur = curWater(), have = Math.floor(cur), n = Math.min(amount, P.need - slot.w, have);
   if (P.need - slot.w <= 0) return;
-  if (n <= 0) { toast(`水桶空了，約 ${fmtWait((1 - (cur - Math.floor(cur))) * DROP_MS)} 後有下一滴水`); return; }
+  if (n <= 0) { note(`水桶空了，約 ${fmtWait((1 - (cur - Math.floor(cur))) * DROP_MS)} 後有下一滴水`); return; }
   state.water = cur - n; state.waterAt = Date.now(); slot.w += n; dirty = true; schedule();
-  toast(slot.w >= P.need ? `澆了 ${n} 滴，${P.name}成熟了！` : `澆了 ${n} 滴（${slot.w}/${P.need}）`);
+  note(slot.w >= P.need ? `澆了 ${n} 滴，${P.name}成熟了！` : `澆了 ${n} 滴（${slot.w}/${P.need}）`);
   paintWater(); world?.refresh();
 }
 function harvest(i) {
@@ -189,9 +208,9 @@ function harvest(i) {
 }
 function plantAt(i, id) {
   const P = PLANT_BY[id]; if (!P || state.garden[i] || i >= PLOT_COUNT[sceneOf(rank)]) return;
-  if (P.minRank > rank) { toast(`需要達成「${RANKS[P.minRank]}」獎銜才能種${P.name}`); return; }
+  if (P.minRank > rank) { note(`需要達成「${RANKS[P.minRank]}」獎銜才能種${P.name}`); return; }
   state.garden[i] = { p: id, w: 0 }; dirty = true; schedule(); closeSheet();
-  toast(`已種下${P.name}幼苗，需要澆 ${P.need} 滴水`); world?.refresh();
+  note(`已種下${P.name}幼苗，需要澆 ${P.need} 滴水`); world?.refresh();
 }
 function closeSheet() { const sh = $("gSheet"); if (sh) { sh.classList.add("hidden"); sh.innerHTML = ""; } }
 function openSheet(i) {
@@ -207,43 +226,61 @@ function openSheet(i) {
   sh.querySelectorAll("[data-p]").forEach(b => b.onclick = () => plantAt(i, b.dataset.p));
 }
 
-/* ═════════ 畫面 ═════════ */
+/* ═════════ 畫面（所有操作都在遊戲畫面內）═════════ */
 const rect = (g, c, x, y, w, h) => { g.fillStyle = c; g.fillRect(Math.round(x), Math.round(y), w, h); };
 function paintHud() {
   if (!state || !$("gCoins")) return;
   $("gCoins").textContent = state.coins.toLocaleString();
   const nxt = RANKS[rank + 1];
-  $("gRank").textContent = `${RANKS[rank]}｜${SCENES[sceneOf(rank)].name}`;
-  $("gStreak").textContent = state.streak ? `連續登入 ${state.streak} 天` : "";
+  $("gRank").textContent = RANKS[rank];
+  $("gStreak").textContent = state.streak ? `連續 ${state.streak} 天` : "";
   if ($("gRankBar")) $("gRankBar").style.width = Math.round(rank / (RANKS.length - 1) * 100) + "%";
-  if ($("gNext")) $("gNext").textContent = nxt ? `下一個獎銜：${nxt}` : "已達最高獎銜";
+  if ($("gNext")) $("gNext").textContent = `房子：${SCENES[sceneOf(rank)].name}｜` + (nxt ? `下一個獎銜：${nxt}` : "已達最高獎銜");
 }
 function popup(n) {
-  const st = document.querySelector(".game-stage"); if (!st || $("view-game").classList.contains("hidden")) return;
+  const st = $("gView"); if (!st || !gameOpen()) return;
   const s = document.createElement("span"); s.className = "coin-pop"; s.textContent = "+" + n; st.appendChild(s); setTimeout(() => s.remove(), 1400);
 }
-// 直式舞台：由這裡建立畫面容器
+// 直式舞台：HUD、旋轉鈕、選單、互動提示、確認視窗、提示訊息、轉場淡入淡出，全部放在畫面容器內
 function ensureStage() {
-  const st = document.querySelector("#view-game .game-stage"); if (!st || $("gTags")) return;
-  st.innerHTML = `<div class="g-view" id="gView"><canvas id="gCanvas" width="432" height="720"></canvas><div id="gTags" class="g-tags"></div><div id="gWhere" class="g-where"></div><div id="gWater" class="g-water"></div><div class="g-rot"><button type="button" data-rot="-1" aria-label="向左轉">⟲</button><button type="button" id="gCompass" aria-label="回到預設視角"><i>▲</i></button><button type="button" data-rot="1" aria-label="向右轉">⟳</button></div><div class="g-rot g-rot2"><button type="button" data-tilt="-1" aria-label="降低視角（平視）">仰</button><button type="button" data-tilt="1" aria-label="提高視角（俯視）">俯</button><button type="button" data-zoom="-1" aria-label="縮小">－</button><button type="button" data-zoom="1" aria-label="放大">＋</button></div><div class="g-goto"><button type="button" data-go="house">🏠 房子</button><button type="button" data-go="garden">🌷 花園</button><button type="button" data-go="meeting">🏛 會議室</button></div><div id="gSheet" class="g-sheet hidden"></div></div><div id="gPrompt" class="g-prompt hidden"></div><p class="g-hint">點地面走路・點發亮的物品互動・單指拖曳可旋轉與俯仰・雙指縮放</p><div class="game-rank"><div class="bar"><i id="gRankBar"></i></div><span id="gNext"></span></div>`;
+  const st = document.querySelector("#view-game .game-stage"); if (!st || $("gView")) return;
+  st.innerHTML = `<div class="g-view" id="gView">
+<canvas id="gCanvas" width="432" height="720"></canvas>
+<div id="gTags" class="g-tags"></div>
+<div class="g-hud"><span class="coin-pill"><i class="coin-dot"></i><b id="gCoins">0</b></span><span class="rank-pill" id="gRank">—</span><span class="streak-pill" id="gStreak"></span><div id="gWhere" class="g-where"></div><div id="gWater" class="g-water"></div></div>
+<div class="g-rot"><button type="button" data-rot="-1" aria-label="向左轉">⟲</button><button type="button" id="gCompass" aria-label="回到預設視角"><i>▲</i></button><button type="button" data-rot="1" aria-label="向右轉">⟳</button></div>
+<button type="button" class="g-menubtn" id="gMenuBtn">☰ 選單</button>
+<div id="gPrompt" class="g-prompt hidden"></div>
+<div class="g-goto"><button type="button" data-go="house">🏠 房子</button><button type="button" data-go="garden">🌷 花園</button><button type="button" data-go="meeting">🏛 會議室</button></div>
+<div id="gSheet" class="g-sheet hidden"></div>
+<div id="gMenu" class="g-menu hidden"><div class="g-menu-head"><b>🏡 我的家園</b><button type="button" id="gMenuX" aria-label="關閉選單">×</button></div><div class="g-menu-body"><div id="gPanel"></div><div class="game-rank"><div class="bar"><i id="gRankBar"></i></div><span id="gNext"></span></div></div></div>
+<div id="gDlg" class="g-dlg hidden"></div>
+<div id="gToast" class="g-toast"></div>
+<div id="gFade" class="g-fade"></div>
+</div><p class="g-hint">點地面走路・點發亮的物品互動・拖曳旋轉視角・雙指縮放・走進房子／會議室會切換成室內畫面</p>`;
+  $("gMenuBtn").onclick = () => openMenu();
+  $("gMenuX").onclick = closeMenu;
 }
+const openMenu = t => { if (t) tab = t; closeSheet(); const m = $("gMenu"); if (!m) return; m.classList.remove("hidden"); paintPanel(); };
+const closeMenu = () => $("gMenu")?.classList.add("hidden");
 // 點物品上的「進入學習」：切到該專區並點開分類（沿用 app.js 原本的申請／進入流程）
 function openCat(id) {
   const c = cats.find(x => x.id === id); if (!c) return;
+  closeMenu();
   document.querySelector(`.nav-item[data-view="${c.type}"]`)?.click();
   const card = [...document.querySelectorAll(`#view-${c.type} [data-category]`)].find(el => el.dataset.category === id);
   card?.click();
 }
-const openView = v => document.querySelector(`.nav-item[data-view="${v}"]`)?.click();
-// 點停車位上的車：打開右側「車庫」分頁
-function openGarage() { tab = "car"; paintPanel(); $("gPanel")?.scrollIntoView({ behavior: "smooth", block: "start" }); }
+const openView = v => { closeMenu(); document.querySelector(`.nav-item[data-view="${v}"]`)?.click(); };
+// 點停車位上的車：在遊戲畫面內打開「車庫」
+const openGarage = () => openMenu("car");
 
 function startLoop() {
   const c = $("gCanvas"); if (!c || !state) return;
   if (!world || worldCanvas !== c) {
     world?.destroy(); worldCanvas = c;
     world = createWorld({
-      canvas: c, rootEl: $("gView"), tagsEl: $("gTags"), whereEl: $("gWhere"), promptEl: $("gPrompt"), esc,
+      canvas: c, rootEl: $("gView"), tagsEl: $("gTags"), whereEl: $("gWhere"), promptEl: $("gPrompt"), fadeEl: $("gFade"), esc,
       theme: () => { const lv = sceneOf(rank); return { ...SCENES[lv], lv, tier: lv, rank }; },
       look: () => look(state.equipped),
       deco: () => state.deco | 0,
@@ -254,14 +291,14 @@ function startLoop() {
       plant: openSheet, waterPlot, harvest,
       openCat, openView, openGarage
     });
-    $("gView").querySelectorAll("[data-go]").forEach(b => b.onclick = () => { closeSheet(); world.goto(b.dataset.go); });
+    $("gView").querySelectorAll("[data-go]").forEach(b => b.onclick = () => { closeSheet(); closeMenu(); world.goto(b.dataset.go); });
   }
   clearInterval(waterT); waterT = setInterval(paintWater, 1000); paintWater();
   world.refresh(); world.start();
 }
 export function render() {
-  if (!$("view-game")) return;
-  if (!state) { $("gPanel").innerHTML = "<div class='empty-state'>遊戲資料尚未載入。請確認 Firestore Rules 已更新後，按右上角 ↻ 重新整理。</div>"; return; }
+  const st = document.querySelector("#view-game .game-stage"); if (!st) return;
+  if (!state) { st.innerHTML = "<div class='empty-state' style='color:#b8c3d2'>遊戲資料尚未載入。請確認 Firestore Rules 已更新後，按右上角 ↻ 重新整理。</div>"; return; }
   ensureStage(); paintHud(); paintPanel(); startLoop();
 }
 function paintPanel() {
@@ -290,13 +327,13 @@ function decoCheck(id) {
   if (!adLessons.some(l => l.id === id) || state.decoUsed[id] || state.deco >= DECO_MAX) return;
   state.decoUsed[id] = true; state.deco++; doneMap[id] = true; dirty = true; schedule();
   toast(`🏡 房子外觀升級：${DECOS[state.deco - 1]}！`);
-  world?.refresh(); if (!$("view-game")?.classList.contains("hidden")) paintPanel();
+  world?.refresh(); if (gameOpen()) paintPanel();
 }
-function watchAd() {
+async function watchAd() {
   if (!adCat) return;
   if (!allowed(adCat)) { openCat(adCat.id); return; }   // 需審核的分類：沿用申請流程
   const l = adAvail()[0]; if (!l) return;
-  if (!confirm(`看廣告＝完整學習《${l.title}》。\n學完（播放到結束）即可升級「${DECOS[state.deco]}」，這個檔案之後不會再出現。\n現在開始？`)) return;
+  if (!await ask(`看廣告＝完整學習《${l.title}》。\n學完（播放到結束）即可升級「${DECOS[state.deco]}」，這個檔案之後不會再出現。\n現在開始？`)) return;
   openCat(adCat.id);
   document.querySelector(`#view-${adCat.type} [data-open="${CSS.escape(l.id)}"]`)?.click();
 }
@@ -330,24 +367,25 @@ function paintStyle() {
   });
   $("gBody").querySelectorAll("[data-item]").forEach(b => b.onclick = () => pick(byId[b.dataset.item]));
 }
-function pick(it) {
+async function pick(it) {
   const eq = state.equipped;
   if (state.owned.includes(it.id)) {
     if (eq[it.slot] === it.id) { if (it.slot === "hair" || it.slot === "accessory") eq[it.slot] = ""; }
     else eq[it.slot] = it.id;
     dirty = true; schedule(); paintStyle(); return;
   }
-  if (it.minRank > rank) { toast(`需要達成「${RANKS[it.minRank]}」獎銜才能購買`); return; }
-  if (state.coins < it.price) { toast(`coin 不足，還差 ${it.price - state.coins}`); return; }
-  if (!confirm(`用 ${it.price} coin 購買「${it.name}」？`)) return;
+  if (it.minRank > rank) { note(`需要達成「${RANKS[it.minRank]}」獎銜才能購買`); return; }
+  if (state.coins < it.price) { note(`coin 不足，還差 ${it.price - state.coins}`); return; }
+  if (!await ask(`用 ${it.price} coin 購買「${it.name}」？`)) return;
+  if (state.coins < it.price || state.owned.includes(it.id)) return;
   state.coins -= it.price; pend.coins -= it.price; state.owned.push(it.id); eq[it.slot] = it.id; dirty = true; schedule();
-  paintHud(); paintStyle(); toast("購買成功，已穿上！");
+  paintHud(); paintStyle(); note("購買成功，已穿上！");
 }
 
-/* ═════════ 車庫：用 coin 買車，停進車位 ═════════ */
+/* ═════════ 車庫：用 coin 買車，停進車位（在戶外可以上車開走）═════════ */
 function paintCars() {
   const parked = parkedIds();
-  $("gBody").innerHTML = `<p class="form-hint">車子會停在房子右邊的停車位（目前 ${parked.length}/${carCap()} 個車位；房子升到「城市別墅」會多一個車位）。點已擁有的車可停放／收起，點場景裡的車也能回到這裡。</p><div class="g-grid">${CARS.map(c => {
+  $("gBody").innerHTML = `<p class="form-hint">車子會停在房子右邊的停車位（目前 ${parked.length}/${carCap()} 個車位；房子升到「城市別墅」會多一個車位）。點已擁有的車可停放／收起。走到停車位的車旁，按「上車開走」就能開著車在戶外跑；開車時點地面前往、按「下車」停在原地。</p><div class="g-grid">${CARS.map(c => {
     const own = state.owned.includes(c.id), on = parked.includes(c.id), locked = !own && c.minRank > rank;
     const sub = on ? "停放中" : own ? "已擁有" : locked ? "需「" + RANKS[c.minRank] + "」" : c.price + " coin";
     return `<button class="g-item${on ? " on" : ""}${locked ? " locked" : ""}" data-car="${c.id}"><canvas class="cv-car" data-cv="${c.id}" width="192" height="108"></canvas><b>${esc(c.name)}</b><small>${esc(sub)}</small></button>`;
@@ -355,16 +393,17 @@ function paintCars() {
   $("gBody").querySelectorAll("canvas[data-cv]").forEach(cv => { const g = cv.getContext("2d"); g.scale(3, 3); drawCarPreview(g, cv.dataset.cv, 64, 36, 0); });
   $("gBody").querySelectorAll("[data-car]").forEach(b => b.onclick = () => pickCar(CAR_BY[b.dataset.car]));
 }
-function pickCar(c) {
+async function pickCar(c) {
   if (!c) return;
   const cap = carCap(), eq = state.equipped; let list = parkedIds();
   if (!state.owned.includes(c.id)) {
-    if (c.minRank > rank) { toast(`需要達成「${RANKS[c.minRank]}」獎銜才能購買`); return; }
-    if (state.coins < c.price) { toast(`coin 不足，還差 ${c.price - state.coins}`); return; }
-    if (!confirm(`用 ${c.price} coin 購買「${c.name}」？`)) return;
-    state.coins -= c.price; pend.coins -= c.price; state.owned.push(c.id); paintHud(); toast("購買成功，已停進車位！");
+    if (c.minRank > rank) { note(`需要達成「${RANKS[c.minRank]}」獎銜才能購買`); return; }
+    if (state.coins < c.price) { note(`coin 不足，還差 ${c.price - state.coins}`); return; }
+    if (!await ask(`用 ${c.price} coin 購買「${c.name}」？`)) return;
+    if (state.coins < c.price || state.owned.includes(c.id)) return;
+    state.coins -= c.price; pend.coins -= c.price; state.owned.push(c.id); paintHud(); note("購買成功，已停進車位！");
   } else if (list.includes(c.id)) {
-    eq.cars = list.filter(x => x !== c.id); dirty = true; schedule(); world?.refresh(); paintCars(); toast("已收起"); return;
+    eq.cars = list.filter(x => x !== c.id); dirty = true; schedule(); world?.refresh(); paintCars(); note("已收起"); return;
   }
   list = list.concat(c.id); while (list.length > cap) list.shift();   // 車位滿了就換掉最早停的那台
   eq.cars = list; dirty = true; schedule(); world?.refresh(); paintCars();
@@ -385,12 +424,12 @@ let redeeming = false;
 async function redeem(r) {
   if (!r || redeeming || rank < (r.rankRequired || 0)) return;
   const cost = Math.max(0, Number(r.cost) | 0);
-  if (!confirm(`用 ${cost} coin 兌換「${r.title}」？\n兌換後立即扣除 coin，並自動發放。`)) return;
+  if (!await ask(`用 ${cost} coin 兌換「${r.title}」？\n兌換後立即扣除 coin，並自動發放。`)) return;
   redeeming = true;
   try {
     await flush(); // 先把尚未存檔的 coin 寫進雲端，確保餘額是最新的
     const sv = await getDoc(doc(db, "users", user.uid, "game", "state")), have = sv.exists() ? sv.data().coins || 0 : 0;
-    if (have < cost) { state.coins = have; paintHud(); toast("coin 不足"); paintPanel(); return; }
+    if (have < cost) { state.coins = have; paintHud(); note("coin 不足"); paintPanel(); return; }
     const ok = await run(async () => {
       const reqRef = doc(collection(db, "rewardRequests"));
       const req = { uid: user.uid, email: user.email, name: user.displayName || "", rewardId: r.id, title: r.title, cost, status: "fulfilled", requestedAt: serverTimestamp() };
@@ -413,13 +452,14 @@ function paintTasks() {
     ${row(d.notes > 0, "寫學習筆記", `每個單元首次寫 10 字以上筆記 +5 coin（今天 ${d.notes} 則）`)}
     ${row(d.listenCoins >= 30, "專心收聽", `每播放 60 秒 +1 coin，每天最多 30（今天 ${d.listenCoins}/30）`)}
     ${row(false, "照顧花園", `水桶最多 ${WATER_MAX} 滴、每 3 小時補滿；到花園種花種樹、澆水，成熟後收成賺 coin（水越多的植物賺越多）`)}
+    ${row(false, "開車兜風", "走到停車位的車旁按「上車開走」，點地面前往；按「下車」把車停在原地")}
   </div>
   <p class="eyebrow" style="margin:18px 0 6px">房子升級一覽</p><div class="g-ladder">${SCENES.map((s, i) => `<div class="g-rung${i === cur ? " now" : i < cur ? " past" : ""}"><span>${i <= cur ? "★" : "☆"}</span><div><b>${esc(s.name)}</b><small style="display:block;margin:3px 0 0">${esc(s.perks)}</small></div><small>${i ? "需「" + esc(RANKS[i * 2 - 1]) + "」" : "初始"}</small></div>`).join("")}</div>
   <p class="eyebrow" style="margin:18px 0 6px">獎銜</p><div class="g-ladder">${RANKS.map((n, i) => `<div class="g-rung${i === rank ? " now" : i < rank ? " past" : ""}"><span>${i <= rank ? "★" : "☆"}</span><b>${esc(n)}</b><small>${i ? "晉升獎勵 " + 100 * i + " coin" : ""}</small></div>`).join("")}</div>
   <p class="form-hint">獎銜由管理員依實際達成狀況設定，設定後重新整理（↻）即會升級房子並發放晉升 coin。</p>`;
 }
 
-/* ═════════ 管理員：場景配置、獎勵、兌換紀錄、學員獎銜 ═════════ */
+/* ═════════ 管理員：場景配置、獎勵、兌換紀錄、學員獎銜（後台頁面，不屬於遊戲畫面）═════════ */
 export async function renderAdmin() {
   const box = $("gameAdminBody"); if (!box || !admin) return;
   box.innerHTML = "<div class='empty-state'>載入中…</div>";

@@ -1,21 +1,38 @@
-/* ═════════ 家園遊戲（直式、Q 版、可旋轉／俯仰／縮放）═════════ */
-.game-wrap{display:grid;grid-template-columns:minmax(0,400px) minmax(0,1fr);gap:16px;align-items:start}
-.game-stage{position:relative;background:#101827;border-radius:18px;padding:10px;box-shadow:var(--shadow);border:1px solid #ffffff14;overflow:hidden}
-.g-view{position:relative;overflow:hidden;border-radius:14px;background:#7bd65f;width:min(100%,calc(68dvh*.6));margin:0 auto}
+/* ═════════ 家園遊戲（直式、Q 版；所有操作介面都在遊戲畫面內）═════════ */
+.game-wrap{display:block}
+.game-stage{position:relative;background:#101827;border-radius:18px;padding:10px;box-shadow:var(--shadow);border:1px solid #ffffff14;overflow:hidden;max-width:580px;margin:0 auto}
+.g-view{position:relative;overflow:hidden;border-radius:14px;background:#7bd65f;width:min(100%,max(300px,calc((100dvh - 160px)*.6)));margin:0 auto}
 #gCanvas{width:100%;aspect-ratio:144/240;display:block;image-rendering:auto;cursor:pointer;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
 .g-tags{position:absolute;inset:0;pointer-events:none;overflow:hidden}
 .g-tag{position:absolute;transform:translate(-50%,-100%);white-space:nowrap;font-size:11px;font-weight:800;padding:3px 7px;border-radius:20px;line-height:1.2;max-width:70%;overflow:hidden;text-overflow:ellipsis}
 .g-tag.obj{background:#ffd95a;color:#5a3a1a;box-shadow:0 2px 6px #0006;border:1.5px solid #fff}
 .g-tag.tip{background:#ffffffe6;color:#172235;font-weight:700;box-shadow:0 2px 6px #0004}
-.g-where{position:absolute;left:6px;top:6px;background:#000a;color:#fff;font-size:11px;font-weight:800;padding:4px 9px;border-radius:20px;pointer-events:none}
-.g-water{position:absolute;left:6px;top:32px;background:#000a;color:#bfe6fb;font-size:11px;font-weight:800;padding:4px 9px;border-radius:20px;pointer-events:none;max-width:70%}
+
+/* 畫面左上：coin、獎銜、所在位置、水桶 */
+.g-hud{position:absolute;left:6px;top:6px;display:flex;flex-direction:column;align-items:flex-start;gap:5px;pointer-events:none;max-width:58%}
+.g-where,.g-water{background:#000a;font-size:11px;font-weight:800;padding:4px 9px;border-radius:20px;pointer-events:none;max-width:100%}
+.g-where{color:#fff}.g-water{color:#bfe6fb}
+.g-where:empty,.g-water:empty{display:none}
+.coin-pill,.rank-pill,.streak-pill{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:800;color:#fff;background:#000a;border:1px solid #ffffff2a;border-radius:20px;padding:4px 10px}
+.coin-pill b{color:#f6d365;font-size:14px;font-variant-numeric:tabular-nums}
+.coin-dot{width:13px;height:13px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#fff3b0,#e0a92e);box-shadow:inset 0 0 0 2px #a8801f}
+.rank-pill{color:#f0d9a5}.streak-pill{color:#7bd3b1}.streak-pill:empty{display:none}
+
+/* 畫面右上：旋轉、選單 */
 .g-rot{position:absolute;right:6px;top:6px;display:flex;gap:6px;align-items:center}
-.g-rot2{top:48px}
 .g-rot button{width:36px;height:36px;border-radius:50%;border:1px solid #ffffff44;background:#000a;color:#fff;font-size:18px;line-height:1;display:grid;place-items:center;padding:0}
-.g-rot2 button{font-size:14px;font-weight:800}
 .g-rot button i{font-style:normal;font-size:13px;color:#ff8a7a;display:block;transition:transform .08s linear}
+.g-menubtn{position:absolute;right:6px;top:50px;border:1px solid #ffffff55;background:linear-gradient(135deg,#d8bd80,#b78d49);color:#172235;border-radius:20px;padding:8px 14px;font-size:13px;font-weight:800;box-shadow:0 4px 12px #0005}
+
+/* 畫面下方：互動提示、快速前往 */
+.g-prompt{position:absolute;left:6px;right:6px;bottom:48px;display:flex;align-items:center;justify-content:space-between;gap:10px;background:#101827ee;border:1px solid #ffffff2a;color:#fff;border-radius:12px;padding:8px 10px;font-size:13px;font-weight:700;min-height:46px;z-index:3}
+.g-prompt span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.g-acts{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;flex-shrink:0}
 .g-goto{position:absolute;left:6px;right:6px;bottom:6px;display:flex;gap:6px;justify-content:center}
 .g-goto button{border:1px solid #ffffff44;background:#000a;color:#fff;border-radius:20px;padding:7px 11px;font-size:12px;font-weight:800;white-space:nowrap}
+.g-hint{margin:8px 2px 0;font-size:11px;color:#8f9bb0;line-height:1.5;text-align:center}
+
+/* 種植選單 */
 .g-sheet{position:absolute;left:0;right:0;bottom:0;max-height:80%;background:#101827f5;border-top:1px solid #ffffff2e;border-radius:14px 14px 0 0;padding:10px;display:flex;flex-direction:column;z-index:5}
 .g-sheet-head{display:flex;justify-content:space-between;align-items:center;color:#fff;font-size:13px;margin-bottom:8px;gap:8px}
 .g-sheet-head button{border:0;background:#ffffff22;color:#fff;width:30px;height:30px;border-radius:50%;font-size:18px;line-height:1;flex-shrink:0}
@@ -25,26 +42,34 @@
 .g-plant b{font-size:13px}
 .g-plant small{font-size:11px;color:#b8c3d2;text-align:center}
 .g-plant.locked{opacity:.45}
-.g-prompt{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:8px;background:#ffffff14;border:1px solid #ffffff22;color:#fff;border-radius:12px;padding:8px 10px;font-size:13px;font-weight:700;min-height:46px}
-.g-prompt span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.g-acts{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;flex-shrink:0}
-.g-hint{margin:8px 2px 0;font-size:11px;color:#8f9bb0;line-height:1.5;text-align:center}
-.game-hud{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:10px}
-.coin-pill,.rank-pill,.streak-pill{display:inline-flex;align-items:center;gap:7px;font-size:12px;font-weight:800;color:#fff;background:#ffffff14;border:1px solid #ffffff22;border-radius:20px;padding:6px 11px}
-.coin-pill b{color:#f6d365;font-size:15px;font-variant-numeric:tabular-nums}
-.coin-dot{width:14px;height:14px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#fff3b0,#e0a92e);box-shadow:inset 0 0 0 2px #a8801f}
-.rank-pill{color:#f0d9a5}.streak-pill{color:#7bd3b1}.streak-pill:empty{display:none}
-.game-rank{margin-top:10px;color:#b8c3d2;font-size:11px}
-.game-rank .bar{height:7px;background:#ffffff1c;border-radius:20px;overflow:hidden;margin-bottom:6px}
+
+/* 遊戲選單（造型商店、裝潢、車庫、兌換、任務） */
+.g-menu{position:absolute;inset:0;z-index:7;display:flex;flex-direction:column;background:var(--white);color:var(--ink);border-radius:14px}
+.g-menu-head{display:flex;justify-content:space-between;align-items:center;padding:10px 12px;background:#17243a;color:#fff;font-size:14px;flex-shrink:0}
+.g-menu-head button{border:0;background:#ffffff24;color:#fff;width:32px;height:32px;border-radius:50%;font-size:20px;line-height:1}
+.g-menu-body{flex:1;min-height:0;overflow:auto;padding:12px;-webkit-overflow-scrolling:touch}
+.g-menu .game-rank{margin-top:16px;color:var(--muted);font-size:11px}
+.g-menu .game-rank .bar{height:7px;background:var(--line);border-radius:20px;overflow:hidden;margin-bottom:6px}
 .game-rank .bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,#c6a15e,#f6d365);transition:width .5s}
-.coin-pop{position:absolute;left:50%;top:40%;font-weight:900;font-size:24px;color:#f6d365;text-shadow:0 2px 0 #7a5a12,0 0 12px #000a;animation:coinpop 1.3s ease-out forwards;pointer-events:none;z-index:6}
+
+/* 確認視窗、提示訊息、轉場 */
+.g-dlg{position:absolute;inset:0;z-index:9;background:#000a;display:grid;place-items:center;padding:20px}
+.g-dlg-card{background:var(--white);color:var(--ink);border-radius:16px;padding:18px;width:100%;max-width:320px;box-shadow:0 20px 50px #0007}
+.g-dlg-card p{margin:0 0 14px;font-size:14px;line-height:1.7}
+.g-dlg-act{display:flex;gap:8px;justify-content:flex-end}
+.g-toast{position:absolute;left:50%;top:92px;transform:translate(-50%,-8px);max-width:86%;background:#17243af2;color:#fff;font-size:13px;font-weight:700;padding:9px 14px;border-radius:12px;opacity:0;pointer-events:none;transition:.25s;z-index:10;text-align:center}
+.g-toast.show{opacity:1;transform:translate(-50%,0)}
+.g-fade{position:absolute;inset:0;background:#000;opacity:0;pointer-events:none;transition:opacity .24s ease;z-index:20}
+.g-fade.on{opacity:1}
+.coin-pop{position:absolute;left:50%;top:40%;font-weight:900;font-size:24px;color:#f6d365;text-shadow:0 2px 0 #7a5a12,0 0 12px #000a;animation:coinpop 1.3s ease-out forwards;pointer-events:none;z-index:11}
 @keyframes coinpop{from{transform:translate(-50%,0) scale(.6);opacity:0}15%{opacity:1;transform:translate(-50%,-10px) scale(1.2)}to{transform:translate(-50%,-70px) scale(1);opacity:0}}
-.game-side{padding:16px}
+
+/* 選單內容 */
 .g-tabs,.g-slots{display:flex;gap:6px;margin-bottom:12px;overflow-x:auto}
 .g-tab,.g-slot{border:1px solid var(--line);background:var(--white);color:#738094;border-radius:10px;padding:9px 13px;font-size:12px;font-weight:700;white-space:nowrap}
 .g-tab.active{background:#17243a;color:#fff;border-color:#17243a}
 .g-slot.active{background:#fbf2dc;color:#a17a36;border-color:#e9dfca}
-.g-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.g-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:10px}
 .g-item{border:1px solid var(--line);background:var(--white);border-radius:12px;padding:8px 6px;display:grid;gap:3px;justify-items:center;color:var(--ink);text-align:center}
 .g-item canvas{width:80px;height:88px;image-rendering:auto;border-radius:12px}
 .g-item canvas.cv-car{width:96px;height:54px;background:#dff3ff}
@@ -68,5 +93,4 @@
 html[data-theme="dark"] .g-tab,html[data-theme="dark"] .g-slot{background:#172235;color:#a9b4c6}
 html[data-theme="dark"] .g-slot.active,html[data-theme="dark"] .g-rung.now{background:#2a2417;color:#e2c585;border-color:#44381f}
 html[data-theme="dark"] .g-task>span{background:#243249}
-@media(max-width:1050px){.game-wrap{grid-template-columns:1fr}.game-stage{max-width:420px;width:100%;margin:0 auto}}
-@media(max-width:760px){.g-grid{grid-template-columns:repeat(2,1fr)}.g-rank-sel{font-size:16px}.g-tag.obj,.g-tag.tip{font-size:12px}.g-rot button{width:40px;height:40px}.g-rot2{top:52px}.g-goto button{padding:9px 12px;font-size:13px}}
+@media(max-width:760px){.g-rank-sel{font-size:16px}.g-tag.obj,.g-tag.tip{font-size:12px}.g-rot button{width:40px;height:40px}.g-menubtn{top:54px}.g-goto button{padding:9px 12px;font-size:13px}.g-prompt{bottom:52px}.g-toast{top:98px}.game-stage{padding:6px;border-radius:14px}}

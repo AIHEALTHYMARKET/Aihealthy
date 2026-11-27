@@ -192,7 +192,7 @@ export function createTown(o) {
     for (const pl of M.plots) {
       if (!pl.unlocked) continue;
       const r = hsh(l.h.uid + ":" + pl.i); if (r % 5 === 0) continue;
-      const pm = plantMesh(pool[(r >> 3) % pool.length], 2 + ((r >> 9) % 3)); pm.position.set(pl.fx, 3, pl.fy); inner.add(pm);
+      const P = pool[(r >>> 3) % pool.length]; if (!P) continue; const pm = plantMesh(P, 2 + ((r >>> 9) % 3)); pm.position.set(pl.fx, 3, pl.fy); inner.add(pm);
     }
     // 自己的房子：可點擊回家
     if (l.mine && doorOb) {

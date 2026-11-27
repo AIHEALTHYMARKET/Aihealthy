@@ -1,10 +1,13 @@
-/* ═════════ 家園大地圖（可旋轉、俯仰、縮放）═════════
+/* ═════════ 家園大地圖（Q 版風格；可旋轉、俯仰、縮放）═════════
    一整塊平面 640×760：
    ・中央偏北：角色的房子（含完整屋頂；依獎銜越蓋越大、越高級）
    ・東側：停車位（可用 coin 買車、換車）
    ・東北遠處：半開放式宮廷風會議室
    ・南邊遠處：圍籬花園（花圃數量隨獎銜增加；澆水、種花種樹、收成賺 coin）
-   操作：點地面走路／點物品互動；單指左右拖曳＝旋轉、上下拖曳＝俯仰；雙指（或滾輪）＝縮放。 */
+   操作：點地面走路／點物品互動；單指左右拖曳＝旋轉、上下拖曳＝俯仰；雙指（或滾輪）＝縮放。
+   繪圖：圓潤鮮豔的 rect／disc 與 Q 版貓咪角色來自 cat.js。 */
+import { rect, disc, shade, vivid, drawChar as catChar } from "./cat.js";
+
 export const W = 144, H = 240;
 export const WW = 640, WH = 760, GY = 200;      // GY：花園整體往南移的距離
 const R_BODY = 5, DOOR_X = 320, HY = 160;
@@ -26,54 +29,11 @@ const ROOF = [
   { style: "hip", h: 42, col: "#b3202f", palace: 1 }
 ];
 
-const rect = (g, c, x, y, w, h) => { g.fillStyle = c; g.fillRect(Math.round(x), Math.round(y), w, h); };
 const R = rect;
-const shade = (hex, f) => { const n = parseInt(String(hex).slice(1), 16), c = k => Math.max(0, Math.min(255, Math.round(((n >> k) & 255) * f))); return `rgb(${c(16)},${c(8)},${c(0)})`; };
-function disc(g, c, cx, cy, r) { for (let dy = -r; dy <= r; dy++) { const hx = Math.floor(Math.sqrt(r * r - dy * dy)); R(g, c, cx - hx, cy + dy, hx * 2 + 1, 1); } }
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
-/* ───────── 角色（腳底座標 fy；走路換腳、可翻面、可坐下）───────── */
-export function drawChar(g, cx, fy, L, t, walk = false, face = 1, sit = false) {
-  const Q = (c, x, y, w, h) => rect(g, c, x, y, w, h);
-  const ph = walk ? Math.floor(t / 130) % 2 : 0;
-  Q("#0000003a", cx - 6, fy - 1, 12, 2);
-  g.save(); if (face < 0) { g.translate(cx, 0); g.scale(-1, 1); g.translate(-cx, 0); }
-  const y = fy - 27 + (sit ? 4 : (walk ? ph : (Math.sin(t / 600) > 0.7 ? 1 : 0)));
-  const skin = L.skin.color, hc = L.hair?.color || "#000", st = L.hair?.style, o = L.outfit, acc = L.acc?.kind;
-  const legC = o.kind === "dress" ? skin : "#2b3345";
-  if (sit) { Q(legC, cx - 5, fy - 5, 10, 3); Q("#1a1f2b", cx - 5, fy - 2, 4, 1); Q("#1a1f2b", cx + 1, fy - 2, 4, 1); }
-  else {
-    Q(legC, cx - 5, fy - 6, 3, walk && ph ? 4 : 5); Q(legC, cx + 2, fy - 6, 3, walk && !ph ? 4 : 5);
-    Q("#1a1f2b", cx - 5, fy - 1 - (walk && ph ? 1 : 0), 4, 1); Q("#1a1f2b", cx + 2, fy - 1 - (walk && !ph ? 1 : 0), 4, 1);
-  }
-  if (st === "long") Q(hc, cx - 6, y, 12, 17); if (st === "bob") Q(hc, cx - 6, y, 12, 11); if (st === "bun") Q(hc, cx - 3, y - 4, 6, 4);
-  Q(skin, cx - 5, y, 10, 9); Q(skin, cx - 6, y + 4, 1, 2); Q(skin, cx + 5, y + 4, 1, 2); Q(skin, cx - 1, y + 9, 2, 1);
-  if (st === "short" || st === "bun" || st === "bob" || st === "long") { Q(hc, cx - 5, y - 1, 10, 3); Q(hc, cx - 5, y + 2, 1, 3); Q(hc, cx + 4, y + 2, 1, 3); }
-  if (st === "spiky") { Q(hc, cx - 5, y - 1, 10, 2); Q(hc, cx - 4, y - 3, 2, 2); Q(hc, cx - 1, y - 4, 2, 3); Q(hc, cx + 2, y - 3, 2, 2); }
-  if (st === "curly") { Q(hc, cx - 6, y - 2, 12, 4); Q(hc, cx - 6, y + 2, 2, 4); Q(hc, cx + 4, y + 2, 2, 4); }
-  if (st === "mohawk") { Q(hc, cx - 1, y - 4, 2, 5); Q(hc, cx - 5, y, 10, 1); }
-  if (t % 3200 < 130) { Q("#2b2b2b", cx - 3, y + 5, 2, 1); Q("#2b2b2b", cx + 1, y + 5, 2, 1); } else { Q("#2b2b2b", cx - 3, y + 4, 1, 2); Q("#2b2b2b", cx + 2, y + 4, 1, 2); }
-  Q("#f19a9a80", cx - 4, y + 6, 2, 1); Q("#f19a9a80", cx + 2, y + 6, 2, 1); Q("#b05555", cx - 1, y + 7, 2, 1);
-  const by = y + 10, c1 = o.color, c2 = o.color2;
-  Q(c1, cx - 7, by, 14, 11); Q(c1, cx - 9, by + 1, 2, 7); Q(c1, cx + 7, by + 1, 2, 7);
-  if (o.kind === "hoodie") { Q(c2, cx - 4, by, 8, 2); Q(c2, cx - 4, by + 7, 8, 3); }
-  if (o.kind === "shirt") { Q("#fff", cx - 2, by, 4, 2); Q(c2, cx - 1, by + 2, 1, 9); }
-  if (o.kind === "suit") { Q("#fff", cx - 2, by, 4, 7); Q(c2, cx - 1, by + 1, 2, 6); Q(c1, cx - 3, by, 1, 5); Q(c1, cx + 2, by, 1, 5); }
-  if (o.kind === "dress") { Q(c2, cx - 7, by + 6, 14, 1); Q(c2, cx - 2, by, 4, 1); }
-  if (o.kind === "hanbok") { Q(c2, cx - 1, by + 1, 2, 5); Q(c2, cx - 4, by, 1, 4); Q("#fff", cx - 3, by, 6, 1); }
-  if (o.kind === "lab") { Q(c2, cx - 2, by, 4, 4); Q("#e5e5e5", cx - 1, by + 4, 1, 7); }
-  if (o.kind === "robe") { Q(c2, cx - 7, by, 3, 11); Q(c2, cx + 4, by, 3, 11); Q("#fff", cx - 2, by, 4, 2); }
-  const hy = by + 8 + (walk ? ph : 0), hy2 = by + 8 + (walk ? 1 - ph : 0);
-  Q(skin, cx - 8, hy, 3, 2); Q(skin, cx + 5, hy2, 3, 2);
-  if (acc === "glasses") { for (const dx of [-4, 1]) { Q("#222", cx + dx, y + 3, 4, 1); Q("#222", cx + dx, y + 6, 4, 1); Q("#222", cx + dx, y + 3, 1, 4); Q("#222", cx + dx + 3, y + 3, 1, 4); } Q("#222", cx, y + 4, 1, 1); }
-  if (acc === "phones") { Q("#333", cx - 6, y - 2, 12, 1); Q("#333", cx - 7, y, 1, 7); Q("#333", cx + 6, y, 1, 7); Q("#e44", cx - 7, y + 3, 2, 4); Q("#e44", cx + 5, y + 3, 2, 4); }
-  if (acc === "cap") { Q("#e33", cx - 6, y - 3, 12, 4); Q("#b22", cx - 7, y + 1, 9, 1); }
-  if (acc === "bow") { Q("#f6a", cx + 2, y - 2, 5, 3); Q("#d48", cx + 4, y - 1, 1, 1); }
-  if (acc === "badge") { Q("#f4c542", cx + 3, by + 2, 3, 3); Q("#a8801f", cx + 4, by + 3, 1, 1); }
-  if (acc === "halo") { Q("#8ef0ff", cx - 4, y - 6, 8, 1); Q("#8ef0ff", cx - 5, y - 5, 1, 1); Q("#8ef0ff", cx + 4, y - 5, 1, 1); }
-  if (acc === "crown") { Q("#f4c542", cx - 5, y - 4, 10, 3); Q("#f4c542", cx - 5, y - 6, 2, 2); Q("#f4c542", cx - 1, y - 7, 2, 3); Q("#f4c542", cx + 3, y - 6, 2, 2); Q("#d33", cx - 1, y - 3, 2, 1); }
-  g.restore();
-}
+/* ───────── 角色：Q 版貓咪（來自 cat.js；舊資料沒有 fur 時用 skin 的顏色當毛色）───────── */
+export const drawChar = (g, cx, fy, L, ...a) => catChar(g, cx, fy, L.fur ? L : { ...L, fur: { color: L.skin.color } }, ...a);
 
 /* ───────── 植物（花與樹）───────── */
 const FL = (id, name, need, coin, minRank, c1, c2, big) => ({ id, name, kind: "flower", need, coin, minRank, c1, c2, big: !!big });
@@ -358,7 +318,7 @@ export function buildMap(tierIn, carsIn = []) {
 
 /* ───────── 世界引擎 ───────── */
 export function createWorld(o) {
-  const c = o.canvas, g = c.getContext("2d"); g.imageSmoothingEnabled = false;
+  const S = 3, c = o.canvas, g = c.getContext("2d"); c.width = W * S; c.height = H * S; c.style.imageRendering = "auto"; g.imageSmoothingEnabled = true; g.imageSmoothingQuality = "high";
   const ac = new AbortController(), sig = { signal: ac.signal };
   const T0 = Date.now(), SPEED = 70, CX = W / 2, CY = H * 0.62;
   const ZMIN = 0.6, ZMAX = 2.6, KMIN = 0.32, KMAX = 0.98, K0 = 0.65;
@@ -371,7 +331,8 @@ export function createWorld(o) {
 
   // 世界座標 → 畫面座標（第三個值＝離鏡頭的遠近，用來排序）
   const P = (wx, wy) => { const dx = wx - pos.x, dy = wy - pos.y, ry = -dx * sn + dy * cs; return [CX + (dx * cs + dy * sn) * Z, CY + ry * K * Z, ry]; };
-  const poly = (pts, fill) => { g.beginPath(); pts.forEach((p, i) => i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1])); g.closePath(); g.fillStyle = fill; g.strokeStyle = fill; g.lineWidth = 1; g.fill(); g.stroke(); };
+  // 多邊形：填色＋卡通描邊
+  const poly = (pts, fill) => { g.beginPath(); pts.forEach((p, i) => i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1])); g.closePath(); g.fillStyle = fill; g.fill(); g.lineJoin = "round"; g.strokeStyle = "rgba(90,50,45,.5)"; g.lineWidth = 0.8; g.stroke(); };
   const FSIDE = ["#7a5a34", "#8a6a3e", "#9a7a4a", "#b08a52"];
   const SHD = [0.74, 0.86, 0.97, 1.08];
   // 立體方塊（四面＋頂面），hb／ht＝底部／頂部離地高度
@@ -388,10 +349,10 @@ export function createWorld(o) {
     fs.forEach((f, k) => poly([[f.a[0], f.a[1] - hb * SH], [f.b[0], f.b[1] - hb * SH], apex], shade(col, SHD[k])));
   };
 
-  /* 靜態地面（每次房子升級／換車重畫一次） */
+  /* 靜態地面（每次房子升級／換車重畫一次；解析度 2 倍） */
   function paintGround(T) {
-    const gc = groundCv.getContext("2d"); gc.imageSmoothingEnabled = false;
-    const F = (col, x, y, w, h) => { gc.fillStyle = col; gc.fillRect(x, y, w, h); };
+    const gc = groundCv.getContext("2d"); gc.scale(2, 2);
+    const F = (col, x, y, w, h) => { gc.fillStyle = vivid(col); gc.fillRect(x, y, w, h); };
     for (let ty = 0; ty < WH; ty += 32) for (let tx = 0; tx < WW; tx += 32) F(((tx + ty) / 32) % 2 ? "#66b354" : "#6dbb5a", tx, ty, 32, 32);
     for (let ty = 350 + GY; ty < WH; ty += 32) for (let tx = 0; tx < WW; tx += 32) F(((tx + ty) / 32) % 2 ? "#5ca24b" : "#62aa51", tx, ty, 32, 32);
     const { hx, hy, hw, hh } = M;
@@ -415,8 +376,8 @@ export function createWorld(o) {
   function rebuild() {
     const T = o.theme(), key = T.tier + "|" + carsKey(); if (M && key === mapKey) return;
     const first = !M; mapKey = key; tier = T.tier; M = buildMap(tier, o.cars ? o.cars() : []);
-    groundCv = document.createElement("canvas"); groundCv.width = WW; groundCv.height = WH; paintGround(T);
-    wallCol = { sides: [0.78, 0.86, 0.95, 1.05].map(f => shade(T.wall, f)), top: shade(T.wall, 1.18) };
+    groundCv = document.createElement("canvas"); groundCv.width = WW * 2; groundCv.height = WH * 2; paintGround(T);
+    wallCol = { sides: [0.78, 0.86, 0.95, 1.05].map(f => shade(vivid(T.wall), f)), top: shade(vivid(T.wall), 1.18) };
     if (first || M.blocked(pos.x, pos.y)) pos = { x: M.spawn.x, y: M.spawn.y };
     path = []; sitting = null; pendingSit = null; near = null;
   }
@@ -548,8 +509,8 @@ export function createWorld(o) {
       prism(hr.x0 + 30, hr.y0 + 26, hr.x1 - 30, hr.y1 - 26, hr.eh + rf.h, hr.eh + rf.h + 16, "#8fd8f5");   // 二樓玻璃屋
       prism(hr.x0 + 27, hr.y0 + 23, hr.x1 - 27, hr.y1 - 23, hr.eh + rf.h + 16, hr.eh + rf.h + 19, "#dfe6ee");
     } else {
-      hr.faces.forEach((fc, k) => poly(fc.f.map(p => [p[0], p[1]]), shade(rf.col, [0.78, 0.9, 1, 1.12][k])));
-      g.strokeStyle = shade(rf.col, 1.4); g.lineWidth = 1.5; g.beginPath(); hr.E.forEach((p, i) => i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1])); g.closePath(); g.stroke();
+      hr.faces.forEach((fc, k) => poly(fc.f.map(p => [p[0], p[1]]), shade(vivid(rf.col), [0.78, 0.9, 1, 1.12][k])));
+      g.strokeStyle = shade(vivid(rf.col), 1.4); g.lineWidth = 1.5; g.beginPath(); hr.E.forEach((p, i) => i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1])); g.closePath(); g.stroke();
       g.beginPath(); g.moveTo(hr.r0[0], hr.r0[1]); g.lineTo(hr.r1[0], hr.r1[1]); g.stroke();
     }
     if (rf.chim >= 1) prism(m.hx + m.hw * 0.7 - 4, cy - 10, m.hx + m.hw * 0.7 + 5, cy - 1, hr.eh + rf.h * 0.45, hr.eh + rf.h + 9, "#8a5a4a");
@@ -588,6 +549,8 @@ export function createWorld(o) {
     rp.E.forEach(p => { rect(g, "#f6d365", p[0] - 2, p[1] - 3, 4, 3); });
     g.globalAlpha = 1;
   }
+  // Q 版跳動小箭頭（金色圓角三角形）
+  const arrow = (x, y) => { g.beginPath(); g.moveTo(x - 4, y); g.lineTo(x + 4, y); g.lineTo(x, y + 5.5); g.closePath(); g.fillStyle = "#ffd24a"; g.fill(); g.lineJoin = "round"; g.lineWidth = 0.9; g.strokeStyle = "#a8801f"; g.stroke(); };
 
   function frame(now) {
     if (!c.offsetParent) { raf = 0; return; }
@@ -615,12 +578,12 @@ export function createWorld(o) {
     const an = M.areaAt(pos.x, pos.y); if (an !== areaName) { areaName = an; o.whereEl.textContent = "📍 " + an; }
 
     // 地面
-    g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = "#2f6d35"; g.fillRect(0, 0, W, H);
-    g.setTransform(Z * cs, -Z * K * sn, Z * sn, Z * K * cs, CX - Z * (cs * pos.x + sn * pos.y), CY + Z * K * (sn * pos.x - cs * pos.y));
-    g.imageSmoothingEnabled = true; g.drawImage(groundCv, 0, 0); g.imageSmoothingEnabled = false;
+    g.setTransform(S, 0, 0, S, 0, 0); g.fillStyle = "#5cb85a"; g.fillRect(0, 0, W, H);
+    g.setTransform(S * Z * cs, -S * Z * K * sn, S * Z * sn, S * Z * K * cs, S * (CX - Z * (cs * pos.x + sn * pos.y)), S * (CY + Z * K * (sn * pos.x - cs * pos.y)));
+    g.drawImage(groundCv, 0, 0, WW, WH);
     if (M.pool) {
       const p = M.pool, pw = p.x1 - p.x0, ph = p.y1 - p.y0;
-      g.fillStyle = "#3fb6e0"; g.fillRect(p.x0, p.y0, pw, ph); g.fillStyle = "#5fcdf0";
+      g.fillStyle = "#3fb6e0"; g.fillRect(p.x0, p.y0, pw, ph); g.fillStyle = "#7fdcff";
       for (let k = 0; k < 7; k++) g.fillRect(p.x0 + ((k * 23 + t / 60) % (pw - 14)), p.y0 + 6 + k * (ph - 12) / 7, 14, 2);
     }
     const G = o.garden();
@@ -632,7 +595,7 @@ export function createWorld(o) {
       g.fillStyle = wet > 0.05 ? "#5a3e26" : "#7a5a36"; g.fillRect(pl.fx - 16, pl.fy - 13, 32, 26);
       g.fillStyle = wet > 0.05 ? "#4a3220" : "#6b4a2a"; for (let k = 0; k < 4; k++) g.fillRect(pl.fx - 14, pl.fy - 10 + k * 6, 28, 2);
     }
-    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.setTransform(S, 0, 0, S, 0, 0);
 
     // 牆、物品、植物、角色、屋頂：依「離鏡頭遠近」由遠到近畫
     const items = [];
@@ -654,7 +617,7 @@ export function createWorld(o) {
     for (const b of M.objs) {
       if (b.inside && roofH > 0.55) continue;        // 屋頂蓋住時，屋內物品不畫
       const [sx, sy, d] = P(b.fx, b.fy); if (sx < -120 || sx > W + 120 || sy < -10 || sy - b.h * SH > H) continue;
-      items.push({ d, f: () => { g.save(); g.translate(Math.round(sx), Math.round(sy)); g.scale(Z, SH); g.translate(-Math.round(b.w / 2), -b.h); b.art.draw(g, t, T); g.restore(); } });
+      items.push({ d, f: () => { g.fillStyle = "rgba(30,70,30,.2)"; g.beginPath(); g.ellipse(sx, sy, Math.max(4, b.w * Z * 0.42), 3 * Z * K, 0, 0, 6.2832); g.fill(); g.save(); g.translate(Math.round(sx), Math.round(sy)); g.scale(Z, SH); g.translate(-Math.round(b.w / 2), -b.h); b.art.draw(g, t, T); g.restore(); } });
     }
     const mature = [];
     for (const pl of M.plots) {
@@ -678,18 +641,16 @@ export function createWorld(o) {
     // 成熟的植物：閃光 + 跳動箭頭
     const bn = Math.round(Math.sin(t / 250) * 1.5);
     for (const m of mature) {
-      const top = m.sy - m.h; rect(g, "#fff3b0", m.sx - 8 + (Math.floor(t / 200) % 3) * 6, top + 6 + (Math.floor(t / 300) % 4) * 3, 1, 1);
-      const y = Math.round(top - 8 + bn), x = Math.round(m.sx);
-      rect(g, "#f6d365", x - 3, y, 7, 2); rect(g, "#f6d365", x - 2, y + 2, 5, 1); rect(g, "#f6d365", x - 1, y + 3, 3, 1); rect(g, "#a8801f", x, y + 4, 1, 1);
+      const top = m.sy - m.h; disc(g, "#fff3b0", m.sx - 8 + (Math.floor(t / 200) % 3) * 6, top + 6 + (Math.floor(t / 300) % 4) * 3, 1);
+      arrow(Math.round(m.sx), Math.round(top - 8 + bn));
     }
     // 可進入物品：跳動箭頭 + 名稱標籤
-    for (const { ob, el, arrow } of chips) {
+    for (const { ob, el, arrow: hasArrow } of chips) {
       const [sx, sy] = P(ob.fx, ob.fy), top = sy - ob.h * SH, vis = sx > -10 && sx < W + 10 && top > 10 && sy < H + 30 && !(ob.inside && roofH > 0.55);
       el.style.display = vis ? "" : "none"; if (!vis) continue;
       el.style.left = (sx / W * 100) + "%"; el.style.top = ((top - 11) / H * 100) + "%";
-      if (!arrow) continue;
-      const y = Math.round(top - 8 + bn), x = Math.round(sx);
-      rect(g, "#f6d365", x - 3, y, 7, 2); rect(g, "#f6d365", x - 2, y + 2, 5, 1); rect(g, "#f6d365", x - 1, y + 3, 3, 1); rect(g, "#a8801f", x, y + 4, 1, 1);
+      if (!hasArrow) continue;
+      arrow(Math.round(sx), Math.round(top - 8 + bn));
     }
     if (compass) compass.firstElementChild.style.transform = `rotate(${-ang}rad)`;
   }

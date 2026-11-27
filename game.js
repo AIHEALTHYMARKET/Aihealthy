@@ -19,14 +19,18 @@ const SCENES = [
 // 花園：水桶最多 50 滴，每 3 小時補滿（即每 3.6 分鐘 1 滴）
 const WATER_MAX = 50, DROP_MS = 3 * 3600 * 1000 / WATER_MAX;
 
-/* ═════════ 裝扮資料 ═════════ */
-const S = (id, name, color, price, minRank = 0) => ({ id, slot: "skin", name, color, price, minRank });
+/* ═════════ 裝扮資料（Q 版貓咪：品種＝外型與花紋，毛色＝顏色）═════════ */
+const S = (id, name, color, price, minRank = 0) => ({ id, slot: "skin", name, color, price, minRank });   // 毛色（沿用舊的 skin_ 編號，舊購買紀錄不會丟）
+const B = (id, name, breed, price, minRank = 0) => ({ id, slot: "breed", name, breed, price, minRank });   // 品種
 const H = (id, name, style, color, price, minRank = 0) => ({ id, slot: "hair", name, style, color, price, minRank });
 const O = (id, name, kind, color, color2, price, minRank = 0) => ({ id, slot: "outfit", name, kind, color, color2, price, minRank });
 const A = (id, name, kind, price, minRank = 0) => ({ id, slot: "accessory", name, kind, price, minRank });
 export const ITEMS = [
-  S("skin_1", "自然膚", "#f1c9a5", 0), S("skin_2", "小麥膚", "#e0ac7e", 0), S("skin_3", "蜜糖膚", "#c68642", 0), S("skin_4", "深褐膚", "#8d5524", 0), S("skin_5", "白皙膚", "#fde7d3", 0),
-  S("skin_m", "薄荷色", "#9fe3c0", 150), S("skin_l", "薰衣草", "#c9b6f0", 150), S("skin_g", "黃金肌", "#e6c35c", 600, 7),
+  S("skin_1", "奶油米", "#f3dcb4", 0), S("skin_2", "橘色", "#f5a04a", 0), S("skin_3", "灰藍", "#a9b5c6", 0), S("skin_4", "巧克力", "#8a6a5a", 0), S("skin_5", "雪白", "#fbf6ee", 0),
+  S("skin_m", "薄荷綠", "#9fe3c0", 150), S("skin_l", "薰衣草紫", "#c9b6f0", 150), S("skin_p", "蜜桃粉", "#ffb7c8", 150), S("skin_s", "天空藍", "#8fd0ff", 150), S("skin_g", "黃金色", "#e6c35c", 600, 7),
+  B("breed_tabby", "虎斑貓", "tabby", 0), B("breed_lihua", "狸花貓", "lihua", 60), B("breed_british", "英國短毛貓", "british", 100), B("breed_calico", "三花貓", "calico", 120),
+  B("breed_siamese", "暹羅貓", "siamese", 150), B("breed_fold", "蘇格蘭摺耳貓", "fold", 150), B("breed_ragdoll", "布偶貓", "ragdoll", 200), B("breed_persian", "波斯貓", "persian", 250, 2),
+  B("breed_bengal", "孟加拉豹貓", "bengal", 300, 3), B("breed_maine", "緬因貓", "maine", 350, 5), B("breed_sphynx", "無毛貓", "sphynx", 400, 7),
   H("hair_sb", "黑短髮", "short", "#1f1a17", 0), H("hair_st", "咖啡短髮", "short", "#6b4426", 40), H("hair_bb", "黑鮑伯", "bob", "#1f1a17", 80), H("hair_lb", "黑長髮", "long", "#1f1a17", 100),
   H("hair_lt", "栗色長髮", "long", "#7a4a2a", 100), H("hair_yb", "金色刺蝟頭", "spiky", "#e8c15a", 120), H("hair_cr", "紅捲髮", "curly", "#b5442c", 150), H("hair_bp", "粉色丸子頭", "bun", "#f08ab0", 160),
   H("hair_mb", "藍色莫霍克", "mohawk", "#3aa0ff", 200), H("hair_bs", "銀色鮑伯", "bob", "#c8d0dc", 250), H("hair_lg", "金色長髮", "long", "#f0d27a", 300, 3),
@@ -38,14 +42,15 @@ export const ITEMS = [
   A("acc_halo", "鑽石光環", "halo", 400, 7), A("acc_crn", "皇冠", "crown", 800, 11)
 ];
 const byId = Object.fromEntries(ITEMS.map(i => [i.id, i]));
-const look = e => ({ skin: byId[e.skin] || byId.skin_1, hair: byId[e.hair] || null, outfit: byId[e.outfit] || byId.outfit_tee, acc: byId[e.accessory] || null });
+// L.skin＝品種（含 breed）、L.fur＝毛色（含 color）；cat.js 的 drawChar 直接使用
+const look = e => ({ skin: byId[e.breed] || byId.breed_tabby, fur: byId[e.skin] || byId.skin_1, hair: byId[e.hair] || null, outfit: byId[e.outfit] || byId.outfit_tee, acc: byId[e.accessory] || null });
 
 /* ═════════ 狀態 ═════════ */
 let db, toast, esc, run;
 let user = null, admin = false, state = null, rank = 0, rewards = [], myReqs = [];
 let cats = [], access = {};           // 場景用：學習分類與我的分類權限
 let world = null, worldCanvas = null, waterT = 0;
-let tab = "style", slotTab = "hair", saveT = null, dirty = false, pend = { coins: 0, earn: 0 };
+let tab = "style", slotTab = "breed", saveT = null, dirty = false, pend = { coins: 0, earn: 0 };
 let lastTick = 0, acc = 0;
 const $ = id => document.getElementById(id);
 const dstr = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
@@ -55,7 +60,7 @@ const sortKey = x => typeof x.order === "number" ? x.order : 1e12 + secs(x.creat
 const defaults = () => ({
   coins: 0, totalEarned: 0, streak: 0, lastLogin: "", rankClaimed: 0,
   owned: ITEMS.filter(i => i.price === 0 && !i.minRank).map(i => i.id).concat(CARS.filter(c => c.price === 0 && !c.minRank).map(c => c.id)),
-  equipped: { skin: "skin_1", hair: "hair_sb", outfit: "outfit_tee", accessory: "", cars: ["car_bike"] },
+  equipped: { breed: "breed_tabby", skin: "skin_1", hair: "hair_sb", outfit: "outfit_tee", accessory: "", cars: ["car_bike"] },
   lessonAwarded: {}, noteAwarded: {}, day: { d: "", lessons: 0, notes: 0, listenCoins: 0 },
   water: WATER_MAX, waterAt: 0, garden: {}
 });
@@ -188,11 +193,11 @@ function openSheet(i) {
   const list = PLANTS.slice().sort((a, b) => a.kind.localeCompare(b.kind) * -1 || a.need - b.need);
   sh.innerHTML = `<div class="g-sheet-head"><b>花圃 ${i + 1}・選擇要種的植物</b><button type="button" data-x aria-label="關閉">×</button></div><div class="g-sheet-list">${list.map(P => {
     const lock = P.minRank > rank;
-    return `<button type="button" class="g-plant${lock ? " locked" : ""}" data-p="${P.id}" ${lock ? "disabled" : ""}><canvas width="32" height="46" data-pv="${P.id}"></canvas><b>${esc(P.name)}</b><small>${lock ? "需「" + esc(RANKS[P.minRank]) + "」" : `💧 ${P.need} 滴 → ${P.coin} coin`}</small></button>`;
+    return `<button type="button" class="g-plant${lock ? " locked" : ""}" data-p="${P.id}" ${lock ? "disabled" : ""}><canvas width="96" height="138" data-pv="${P.id}"></canvas><b>${esc(P.name)}</b><small>${lock ? "需「" + esc(RANKS[P.minRank]) + "」" : `💧 ${P.need} 滴 → ${P.coin} coin`}</small></button>`;
   }).join("")}</div>`;
   sh.classList.remove("hidden");
   sh.querySelector("[data-x]").onclick = closeSheet;
-  sh.querySelectorAll("canvas[data-pv]").forEach(cv => { const g = cv.getContext("2d"); g.imageSmoothingEnabled = false; drawPlant(g, PLANT_BY[cv.dataset.pv], 4, 0); });
+  sh.querySelectorAll("canvas[data-pv]").forEach(cv => { const g = cv.getContext("2d"); g.scale(3, 3); drawPlant(g, PLANT_BY[cv.dataset.pv], 4, 0); });
   sh.querySelectorAll("[data-p]").forEach(b => b.onclick = () => plantAt(i, b.dataset.p));
 }
 
@@ -214,7 +219,7 @@ function popup(n) {
 // 直式舞台：由這裡建立畫面容器
 function ensureStage() {
   const st = document.querySelector("#view-game .game-stage"); if (!st || $("gTags")) return;
-  st.innerHTML = `<div class="g-view" id="gView"><canvas id="gCanvas" width="144" height="240"></canvas><div id="gTags" class="g-tags"></div><div id="gWhere" class="g-where"></div><div id="gWater" class="g-water"></div><div class="g-rot"><button type="button" data-rot="-1" aria-label="向左轉">⟲</button><button type="button" id="gCompass" aria-label="回到預設視角"><i>▲</i></button><button type="button" data-rot="1" aria-label="向右轉">⟳</button></div><div class="g-rot g-rot2"><button type="button" data-tilt="-1" aria-label="降低視角（平視）">仰</button><button type="button" data-tilt="1" aria-label="提高視角（俯視）">俯</button><button type="button" data-zoom="-1" aria-label="縮小">－</button><button type="button" data-zoom="1" aria-label="放大">＋</button></div><div class="g-goto"><button type="button" data-go="house">🏠 房子</button><button type="button" data-go="garden">🌷 花園</button><button type="button" data-go="meeting">🏛 會議室</button></div><div id="gSheet" class="g-sheet hidden"></div></div><div id="gPrompt" class="g-prompt hidden"></div><p class="g-hint">點地面走路・點發亮的物品互動・單指拖曳可旋轉與俯仰・雙指縮放</p><div class="game-rank"><div class="bar"><i id="gRankBar"></i></div><span id="gNext"></span></div>`;
+  st.innerHTML = `<div class="g-view" id="gView"><canvas id="gCanvas" width="432" height="720"></canvas><div id="gTags" class="g-tags"></div><div id="gWhere" class="g-where"></div><div id="gWater" class="g-water"></div><div class="g-rot"><button type="button" data-rot="-1" aria-label="向左轉">⟲</button><button type="button" id="gCompass" aria-label="回到預設視角"><i>▲</i></button><button type="button" data-rot="1" aria-label="向右轉">⟳</button></div><div class="g-rot g-rot2"><button type="button" data-tilt="-1" aria-label="降低視角（平視）">仰</button><button type="button" data-tilt="1" aria-label="提高視角（俯視）">俯</button><button type="button" data-zoom="-1" aria-label="縮小">－</button><button type="button" data-zoom="1" aria-label="放大">＋</button></div><div class="g-goto"><button type="button" data-go="house">🏠 房子</button><button type="button" data-go="garden">🌷 花園</button><button type="button" data-go="meeting">🏛 會議室</button></div><div id="gSheet" class="g-sheet hidden"></div></div><div id="gPrompt" class="g-prompt hidden"></div><p class="g-hint">點地面走路・點發亮的物品互動・單指拖曳可旋轉與俯仰・雙指縮放</p><div class="game-rank"><div class="bar"><i id="gRankBar"></i></div><span id="gNext"></span></div>`;
 }
 // 點物品上的「進入學習」：切到該專區並點開分類（沿用 app.js 原本的申請／進入流程）
 function openCat(id) {
@@ -260,17 +265,17 @@ function paintPanel() {
   if (tab === "style") paintStyle(); else if (tab === "car") paintCars(); else if (tab === "reward") paintRewards(); else paintTasks();
 }
 function paintStyle() {
-  const slots = [["hair", "髮型"], ["outfit", "服裝"], ["accessory", "配飾"], ["skin", "膚色"]];
+  const slots = [["breed", "品種"], ["skin", "毛色"], ["hair", "髮型"], ["outfit", "服裝"], ["accessory", "配飾"]];
   const list = ITEMS.filter(i => i.slot === slotTab).sort((a, b) => (a.minRank || 0) - (b.minRank || 0) || a.price - b.price);
   $("gBody").innerHTML = `<div class="g-slots">${slots.map(([k, n]) => `<button class="g-slot${slotTab === k ? " active" : ""}" data-slot="${k}">${n}</button>`).join("")}</div><div class="g-grid">${list.map(it => {
     const own = state.owned.includes(it.id), on = state.equipped[it.slot] === it.id, locked = !own && it.minRank > rank;
     const sub = on ? "穿戴中" : own ? "已擁有" : locked ? "需「" + RANKS[it.minRank] + "」" : it.price + " coin";
-    return `<button class="g-item${on ? " on" : ""}${locked ? " locked" : ""}" data-item="${it.id}"><canvas data-prev="${it.id}" width="40" height="44"></canvas><b>${esc(it.name)}</b><small>${esc(sub)}</small></button>`;
+    return `<button class="g-item${on ? " on" : ""}${locked ? " locked" : ""}" data-item="${it.id}"><canvas data-prev="${it.id}" width="120" height="132"></canvas><b>${esc(it.name)}</b><small>${esc(sub)}</small></button>`;
   }).join("")}</div>`;
   $("gBody").querySelectorAll("[data-slot]").forEach(b => b.onclick = () => { slotTab = b.dataset.slot; paintStyle(); });
   $("gBody").querySelectorAll("canvas[data-prev]").forEach(cv => {
-    const it = byId[cv.dataset.prev], g = cv.getContext("2d"); g.imageSmoothingEnabled = false;
-    rect(g, "#dfe7f1", 0, 0, 40, 44);
+    const it = byId[cv.dataset.prev], g = cv.getContext("2d"); g.scale(3, 3);
+    rect(g, "#dff3ff", 0, 0, 40, 44);
     const L = look({ ...state.equipped, [it.slot]: it.id });
     drawChar(g, 20, 41, L, 0);
   });
@@ -296,9 +301,9 @@ function paintCars() {
   $("gBody").innerHTML = `<p class="form-hint">車子會停在房子右邊的停車位（目前 ${parked.length}/${carCap()} 個車位；房子升到「城市別墅」會多一個車位）。點已擁有的車可停放／收起，點場景裡的車也能回到這裡。</p><div class="g-grid">${CARS.map(c => {
     const own = state.owned.includes(c.id), on = parked.includes(c.id), locked = !own && c.minRank > rank;
     const sub = on ? "停放中" : own ? "已擁有" : locked ? "需「" + RANKS[c.minRank] + "」" : c.price + " coin";
-    return `<button class="g-item${on ? " on" : ""}${locked ? " locked" : ""}" data-car="${c.id}"><canvas class="cv-car" data-cv="${c.id}" width="64" height="36"></canvas><b>${esc(c.name)}</b><small>${esc(sub)}</small></button>`;
+    return `<button class="g-item${on ? " on" : ""}${locked ? " locked" : ""}" data-car="${c.id}"><canvas class="cv-car" data-cv="${c.id}" width="192" height="108"></canvas><b>${esc(c.name)}</b><small>${esc(sub)}</small></button>`;
   }).join("")}</div>`;
-  $("gBody").querySelectorAll("canvas[data-cv]").forEach(cv => { const g = cv.getContext("2d"); g.imageSmoothingEnabled = false; drawCarPreview(g, cv.dataset.cv, 64, 36, 0); });
+  $("gBody").querySelectorAll("canvas[data-cv]").forEach(cv => { const g = cv.getContext("2d"); g.scale(3, 3); drawCarPreview(g, cv.dataset.cv, 64, 36, 0); });
   $("gBody").querySelectorAll("[data-car]").forEach(b => b.onclick = () => pickCar(CAR_BY[b.dataset.car]));
 }
 function pickCar(c) {

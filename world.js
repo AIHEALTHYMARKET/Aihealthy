@@ -1,8 +1,8 @@
 /* ═════════ 家園大地圖（真 3D 版：three.js）═════════
-   所有物件（房子、家具、車、花草樹木、噴泉、泳池、宮廷會議室、Q 版貓咪）都是真正的 3D 模型，
-   有光影與陰影，可 360° 旋轉、俯仰、縮放。地圖邏輯（房子等級、花園、停車位、會議室座位、尋路）與先前相同，
-   因此 game.js、cat.js、Firestore 規則都不用改。
-   操作：點地面走路／點物品互動；單指拖曳＝旋轉與俯仰；雙指或滾輪＝縮放。 */
+   所有物件（房子、家具、車、花草樹木、噴泉、泳池、宮廷會議室、Q 版貓咪）都是真正的 3D 模型，有光影與陰影。
+   ・室內場所（房子、宮廷會議室）：走進去時整個畫面會切換成該場所的室內視角，走出去再回到戶外。
+   ・開車：靠近停車位上的車，按「上車開走」就能開著車在戶外跑；按「下車」把車停在原地。
+   ・操作：點地面走路／開車；單指拖曳＝旋轉與俯仰；雙指或滾輪＝縮放。 */
 import * as THREE from "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js";
 import { shade, vivid, BREEDS } from "./cat.js";
 
@@ -31,7 +31,7 @@ const C = c => new THREE.Color(vivid(c));
 const UB = new THREE.BoxGeometry(1, 1, 1), US = new THREE.SphereGeometry(1, 14, 10), UC = new THREE.CylinderGeometry(1, 1, 1, 16), UK = new THREE.ConeGeometry(1, 1, 16), UK4 = new THREE.ConeGeometry(1, 1, 4), UH = new THREE.SphereGeometry(1, 18, 8, 0, Math.PI * 2, 0, Math.PI / 2);
 const MAT = new THREE.MeshLambertMaterial({ vertexColors: true });
 const MATG = new THREE.MeshLambertMaterial({ vertexColors: true, transparent: true, opacity: 0.42, depthWrite: false });
-const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler(), _p = new THREE.Vector3(), _s = new THREE.Vector3(), _n3 = new THREE.Matrix3(), _v = new THREE.Vector3();
+const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler(), _p = new THREE.Vector3(), _s = new THREE.Vector3(), _n3 = new THREE.Matrix3(), _v = new THREE.Vector3(), DM = new THREE.Matrix4();
 class Bld {
   constructor(cen) { this.v = []; this.n = []; this.c = []; this.i = []; this.o = 0; this.cen = cen || [0, 0, 0]; }
   geo(g, col, x, y, z, sx, sy, sz, rx = 0, ry = 0, rz = 0) {
@@ -130,7 +130,7 @@ function plantMesh(P, s) {
   return b.mesh();
 }
 
-/* ───────── 車子（可用 coin 購買）───────── */
+/* ───────── 車子（可用 coin 購買，也可以開）───────── */
 export const CARS = [
   { id: "car_bike", name: "腳踏車", price: 0, minRank: 0 },
   { id: "car_scooter", name: "小綿羊機車", price: 150, minRank: 0 },
@@ -150,6 +150,8 @@ export const CARS = [
   { id: "car_heli", name: "皇家直升機", price: 20000, minRank: 11 }
 ];
 export const CAR_BY = Object.fromEntries(CARS.map(c => [c.id, c]));
+// 各車的最高速度（v）與轉向靈敏度（t）
+const DRV = { def: { v: 112, t: 3 }, car_bike: { v: 60, t: 2.8 }, car_scooter: { v: 88, t: 3.2 }, car_monster: { v: 92, t: 2.3 }, car_limo: { v: 98, t: 2.2 }, car_van: { v: 100, t: 2.6 }, car_sport: { v: 140, t: 3.3 }, car_ev: { v: 130, t: 3.3 }, car_super: { v: 152, t: 3.4 }, car_heli: { v: 130, t: 2.8 } };
 
 /* ───────── 3D 物品模型表：MODEL[id] = { w, h, mk } ───────── */
 const MODEL = {}, def = (id, w, h, fn) => { MODEL[id] = { w, h, mk: mk3(fn) }; };
@@ -278,7 +280,7 @@ const bulbsModel = (w, wh) => ({
     b.box("#333", w - 2, 0.4, 0.4, 0, wh - 3, 0.6);
   })
 });
-/* —— 車子 —— */
+/* —— 車子（車頭朝 +x）—— */
 const CAR_SPEC = {
   car_hatch: { len: 34, wid: 17, wr: 3.5, bh: 6, ch: 5.5, cl: 17, cx: -2, col: "#3a7bd5", gl: "#bfe6fb" },
   car_sedan: { len: 42, wid: 18, wr: 3.6, bh: 6, ch: 5.5, cl: 22, cx: -3, col: "#aeb6c4", gl: "#bfe6fb" },
@@ -325,6 +327,9 @@ def("car_heli", 50, 30, (b, gl, g) => {
   for (const z of [-5, 5]) { b.box("#333", 24, 1, 1, 0, 1, z); for (const x of [-6, 7]) b.box("#333", 1, 7, 1, x, 1, z); }
   const rt = mesh3(k => { k.box("#2a2f3c", 42, 0.6, 2.4, 0, 0, 0); k.box("#2a2f3c", 2.4, 0.6, 42, 0, 0, 0); }); rt.position.set(0, 24, 0); g.add(rt); g.userData.upd = t => { rt.rotation.y = t / 45; };
 });
+// 貓咪開車時的座位：sx＝座位離車中心的前後位置，top＝座位高度，k＝貓咪縮小比例（Q 版：封閉車廂裡的貓咪會稍微探出頭）
+const RIDE = { car_bike: { sx: -2, top: 10.6, k: 0.5 }, car_scooter: { sx: -3, top: 10, k: 0.46 }, car_heli: { sx: 5, top: 13, k: 0.4 } };
+for (const [id, s] of Object.entries(CAR_SPEC)) { const y0 = s.wr * 0.7 + (s.lift || 0); RIDE[id] = s.open ? { sx: 3, top: y0 + s.bh + 4, k: 0.55 } : { sx: s.cx + s.cl * 0.2, top: y0 + 3.2, k: s.jeep ? 0.36 : s.bh >= 9 ? 0.32 : 0.3 }; }
 
 /* ───────── Q 版 3D 貓咪 ───────── */
 function buildCat(L) {
@@ -334,7 +339,6 @@ function buildCat(L) {
   const root = new THREE.Group(), rig = new THREE.Group(); root.add(rig); root.scale.setScalar(0.92);
   const part = (parent, x, y, z, fn) => { const gr = new THREE.Group(); gr.position.set(x, y, z); gr.add(mesh3(fn)); parent.add(gr); return gr; };
   const hx = (Bk.rx || 11) * 0.88, hy = (Bk.ry || 9.3) * 0.88, hz = 8.4;
-  // 身體＋衣服
   part(rig, 0, 0, 0, b => {
     b.ell(c1, 6.6, 6.2, 5.6, 0, 11, 0); b.ell(body, 3.4, 2.4, 3, 0, 16, 2);
     if (o.kind === "hoodie") { b.tor(c2, 4.4, 1.5, 0, 15.8, 0.5, Math.PI / 2); b.ell(c2, 4.5, 1.8, 1, 0, 6.5, 5.1); }
@@ -352,7 +356,6 @@ function buildCat(L) {
   const mkArm = x => part(rig, x, 15, 0, b => { b.ell(c1, 2.2, 4, 2.2, x < 0 ? -0.5 : 0.5, -3, 0); b.ell(paw, 2, 2, 2, x < 0 ? -0.6 : 0.6, -6.6, 0.3); });
   const armL = mkArm(-6.6), armR = mkArm(6.6);
   const tail = part(rig, 0, 7, -5, b => { [[0, 1.5, -2, 2.2], [0, 4, -3.6, 2.1], [0, 7, -3.4, 2], [0, 9.6, -1.8, 1.8]].forEach(([x, y, z, r], i) => b.ball(i === 3 && (pt || Bk.pat === "stripe") ? (pt || shade(body, 0.62)) : body, r, x, y, z)); });
-  // 頭
   const head = new THREE.Group(); head.position.set(0, 19.5, 0.5); rig.add(head);
   head.add(mesh3(b => {
     b.ell(body, hx, hy, hz, 0, 0, 0);
@@ -368,7 +371,7 @@ function buildCat(L) {
     if (pt) { b.ell(pt, 5.2, 4, 2, 0, -2.8, 7.2); b.ell(pt, 8, 2.4, 1.8, 0, hy - 1.2, 6.4); }
     if (!pt && !bald) b.ell("#ffffff", 4.6, 3.2, 1.2, 0, -3.8, 7.4);
     if (bald) for (const x of [-3, 0, 3]) b.box("#e9948a", 0.5, 0.4, 3, x, hy - 0.4, 4, -0.5, 0, 0);
-    b.tri("#ff6f8d", [-1.6, -2.4, hz + 0.4], [1.6, -2.4, hz + 0.4], [0, -4.4, hz + 0.9]);                                    // 鼻子
+    b.tri("#ff6f8d", [-1.6, -2.4, hz + 0.4], [1.6, -2.4, hz + 0.4], [0, -4.4, hz + 0.9]);
     b.box("#6b4040", 0.5, 2, 0.5, 0, -5.2, hz); b.box("#6b4040", 3, 0.5, 0.5, -1.4, -6.8, hz - 0.1, 0, 0, 0.4); b.box("#6b4040", 3, 0.5, 0.5, 1.4, -6.8, hz - 0.1, 0, 0, -0.4);
     if (!bald) for (const s of [-1, 1]) for (const k of [-1, 0, 1]) b.box("#8a6a6a", 7, 0.3, 0.3, s * 11, -4.2 + k * 1.2, hz - 1.6, 0, -s * 0.25, s * k * 0.12);
     for (const s of [-1, 1]) b.ell("#ff8fb0", 1.9, 1.1, 0.6, s * 6.8, -3.6, 6.4, 0, -s * 0.5, 0);
@@ -436,7 +439,7 @@ export const SLOTS = [
   { key: "tv", label: "房子・客廳電視", fit: "mp3", minTier: 3 }
 ];
 
-/* ───────── 地圖邏輯（牆、物品、尋路；與 2D 版相同）───────── */
+/* ───────── 地圖邏輯（牆、物品、尋路、室內場所判斷、開車碰撞）───────── */
 export function buildMap(tierIn, carsIn = [], decoIn = 0) {
   const tier = Math.max(0, Math.min(6, tierIn | 0)), deco = Math.max(0, Math.min(6, decoIn | 0));
   const hw = HW[tier], hh = HH[tier], hx = Math.round(DOOR_X - hw / 2), hy = HY, wallH = 34 + tier * 3;
@@ -455,9 +458,13 @@ export function buildMap(tierIn, carsIn = [], decoIn = 0) {
   hwall(hy, hx, hx + hw, []); hwall(hy + hh, hx, hx + hw, [[DOOR_X - 18, DOOR_X + 18]]); vwall(hx, hy, hy + hh, []); vwall(hx + hw, hy, hy + hh, []);
   vwall(10, 350 + GY, 548 + GY, [], true); vwall(630, 350 + GY, 548 + GY, [], true); hwall(350 + GY, 10, 630, [[296, 344]], true); hwall(548 + GY, 10, 630, [], true);
 
+  // 這個位置屬於哪個室內場所（house／pavilion／戶外 null）
+  const placeOf = (x, y) => (x > hx && x < hx + hw && y > hy && y < hy + hh) ? "house" : (x > PAV.x0 - 8 && x < PAV.x1 + 8 && y > PAV.y0 - 8 && y < PAV.y1 + 14) ? "pavilion" : null;
   const add = (id, label, x, fy, fp, ex = {}) => {
     const a = ex.art || MODEL[id], ob = { id, label, key: id, fx: x, fy, w: a.w, h: a.h, art: a, fw: fp[0], fh: fp[1], sx: x, sy: fy + 16, ...ex };
-    objs.push(ob); if (fp[0] > 0) solids.push([x - fp[0] / 2, fy - fp[1], x + fp[0] / 2, fy + 2]); return ob;
+    ob.place = placeOf(x, fy); objs.push(ob);
+    if (fp[0] > 0) { const rc = [x - fp[0] / 2, fy - fp[1], x + fp[0] / 2, fy + 2]; solids.push(rc); ob.solid = rc; }
+    return ob;
   };
   const rnd = Math.round, fy0 = hy + hh + 20;
   add("pc", "電腦桌", hx + 30, hy + 34, [36, 8], { slot: 1, fit: "mp3", inside: 1, sx: hx + 30, sy: hy + 50 });
@@ -509,7 +516,11 @@ export function buildMap(tierIn, carsIn = [], decoIn = 0) {
     return false;
   };
   const CS = 6, GW = Math.ceil(WW / CS), GH = Math.ceil(WH / CS), grid = new Uint8Array(GW * GH);
-  for (let j = 0; j < GH; j++) for (let i = 0; i < GW; i++) grid[j * GW + i] = blocked(i * CS + CS / 2, j * CS + CS / 2) ? 1 : 0;
+  const fillGrid = () => { for (let j = 0; j < GH; j++) for (let i = 0; i < GW; i++) grid[j * GW + i] = blocked(i * CS + CS / 2, j * CS + CS / 2) ? 1 : 0; };
+  fillGrid();
+  // 車開走／停到新位置時，更新它占的空間
+  const releaseCar = ob => { if (ob.solid) { ob.solid[0] = ob.solid[1] = ob.solid[2] = ob.solid[3] = 0; fillGrid(); } };
+  const placeCar = (ob, x, y) => { ob.fx = x; ob.fy = y; if (ob.solid) { ob.solid[0] = x - 14; ob.solid[1] = y - 14; ob.solid[2] = x + 14; ob.solid[3] = y + 14; fillGrid(); } };
   const los = (a, b) => { const d = Math.hypot(b.x - a.x, b.y - a.y), n = Math.ceil(d / 3); for (let i = 1; i < n; i++) if (blocked(a.x + (b.x - a.x) * i / n, a.y + (b.y - a.y) * i / n)) return false; return true; };
   function findPath(sx, sy, tx, ty) {
     const ci = v => Math.max(0, Math.min(GW - 1, Math.floor(v / CS))), cj = v => Math.max(0, Math.min(GH - 1, Math.floor(v / CS)));
@@ -534,6 +545,16 @@ export function buildMap(tierIn, carsIn = [], decoIn = 0) {
     while (i < pts.length - 1) { let j = pts.length - 1; while (j > i + 1 && !los(a, pts[j])) j--; out.push(pts[j]); a = pts[j]; i = j; }
     return out;
   }
+  // 開車：不能開進室內場所；直升機可以飛越障礙物
+  const indoor = (x, y) => (x > hx - 8 && x < hx + hw + 8 && y > hy - 8 && y < hy + hh + 8) || (x > PAV.x0 - 10 && x < PAV.x1 + 10 && y > PAV.y0 - 10 && y < PAV.y1 + 10);
+  const carBlocked = (x, y, fly) => indoor(x, y) || x < 14 || x > WW - 14 || y < 14 || y > WH - 14 || (!fly && (blocked(x, y) || blocked(x + 9, y) || blocked(x - 9, y) || blocked(x, y + 9) || blocked(x, y - 9)));
+  // 角色目前在哪個室內場所（cur＝目前所在，用來做進出的緩衝，避免在門口來回閃）
+  const placeAt = (x, y, cur) => {
+    const mh = cur === "house" ? -3 : 6, mp = cur === "pavilion" ? -6 : 4;
+    if (x > hx + mh && x < hx + hw - mh && y > hy + mh && y < hy + hh - mh) return "house";
+    if (x > PAV.x0 + mp && x < PAV.x1 - mp && y > PAV.y0 + mp && y < PAV.y1 - mp) return "pavilion";
+    return null;
+  };
   const inter = objs.filter(b => b.slot || b.link || b.mail || b.seat || b.garage).concat(plots.filter(p => p.unlocked));
   const areaAt = (x, y) => {
     if (x > hx && x < hx + hw && y > hy && y < hy + hh) return "房子";
@@ -544,9 +565,10 @@ export function buildMap(tierIn, carsIn = [], decoIn = 0) {
     return "庭院";
   };
   return {
-    tier, hx, hy, hw, hh, walls, solids, objs, plots, inter, pool, rug, wallH, blocked, findPath, areaAt,
+    tier, hx, hy, hw, hh, walls, solids, objs, plots, inter, pool, rug, wallH, blocked, findPath, areaAt, placeAt, carBlocked, indoor, releaseCar, placeCar,
     spawn: { x: DOOR_X, y: hy + hh + 16 },
-    spots: { house: { x: DOOR_X, y: hy + hh - 26 }, garden: { x: 320, y: 372 + GY }, meeting: { x: 505, y: 118 } }
+    spots: { house: { x: DOOR_X, y: hy + hh - 26 }, garden: { x: 320, y: 372 + GY }, meeting: { x: 505, y: 118 } },
+    carSpots: { house: { x: DOOR_X, y: hy + hh + 36 }, garden: { x: 320, y: 350 + GY - 28 }, meeting: { x: 541, y: 180 } }
   };
 }
 
@@ -571,29 +593,41 @@ function paintGround(M, T) {
   F("#8e1a2a", 480, 60, 122, 52); F("#f6d365", 480, 60, 122, 2); F("#f6d365", 480, 110, 122, 2); F("#a3162f", 486, 66, 110, 40);
   return cv;
 }
+// 室內地板：從大地面貼圖裁出一塊（進入室內場所時，只顯示這一塊）
+function floorMesh(tex, x0, z0, x1, z1) {
+  const g = new THREE.BufferGeometry();
+  g.setAttribute("position", new THREE.Float32BufferAttribute([x0, 0.05, z0, x1, 0.05, z0, x1, 0.05, z1, x0, 0.05, z1], 3));
+  g.setAttribute("normal", new THREE.Float32BufferAttribute([0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0], 3));
+  g.setAttribute("uv", new THREE.Float32BufferAttribute([x0 / WW, 1 - z0 / WH, x1 / WW, 1 - z0 / WH, x1 / WW, 1 - z1 / WH, x0 / WW, 1 - z1 / WH], 2));
+  g.setIndex([0, 2, 1, 0, 3, 2]);
+  const m = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ map: tex })); m.receiveShadow = true; m.visible = false; return m;
+}
 
 /* ───────── 世界引擎（three.js）───────── */
 export function createWorld(o) {
-  const c = o.canvas;
+  const c = o.canvas, fade = o.fadeEl;
   let renderer;
   try { renderer = new THREE.WebGLRenderer({ canvas: c, antialias: true, powerPreference: "high-performance" }); }
   catch (e) { o.whereEl.textContent = "此裝置不支援 3D 畫面"; return { start() {}, stop() {}, destroy() {}, refresh() {}, goto() {} }; }
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2)); renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   const ac = new AbortController(), sig = { signal: ac.signal };
-  const scene = new THREE.Scene(); scene.background = new THREE.Color("#a8dcff"); scene.fog = new THREE.Fog("#a8dcff", 460, 1100);
-  const cam = new THREE.PerspectiveCamera(35, 0.6, 4, 2200);
+  const SKY = new THREE.Color("#a8dcff"), FOG = new THREE.Fog("#a8dcff", 460, 1100), INT_BG = { house: new THREE.Color("#1d2536"), pavilion: new THREE.Color("#2a1a24") };
+  const scene = new THREE.Scene(); scene.background = SKY; scene.fog = FOG;
+  const cam = new THREE.PerspectiveCamera(35, 0.6, 4, 2600);
   scene.add(new THREE.HemisphereLight("#d8efff", "#7bbf62", 1.05));
   const sun = new THREE.DirectionalLight("#fff1d6", 1.35); sun.castShadow = true; sun.shadow.mapSize.set(1536, 1536);
-  Object.assign(sun.shadow.camera, { left: -130, right: 130, top: 130, bottom: -130, near: 10, far: 520 }); sun.shadow.camera.updateProjectionMatrix(); sun.shadow.bias = -0.0005; sun.shadow.normalBias = 0.5;
+  Object.assign(sun.shadow.camera, { left: -130, right: 130, top: 130, bottom: -130, near: 10, far: 700 }); sun.shadow.camera.updateProjectionMatrix(); sun.shadow.bias = -0.0005; sun.shadow.normalBias = 0.5;
   scene.add(sun, sun.target);
   const farGround = new THREE.Mesh(new THREE.PlaneGeometry(6000, 6000), new THREE.MeshLambertMaterial({ color: "#5cb85a" })); farGround.rotation.x = -Math.PI / 2; farGround.position.set(WW / 2, -0.6, WH / 2); farGround.receiveShadow = true; scene.add(farGround);
   const markGeo = new THREE.ConeGeometry(2.8, 6, 8).rotateX(Math.PI), markMat = new THREE.MeshBasicMaterial({ color: "#ffd24a" }), markMat2 = new THREE.MeshBasicMaterial({ color: "#cfe3ff" });
   const proxyMat = new THREE.MeshBasicMaterial({ color: "#000" });
   const T0 = Date.now(), SPEED = 70, ZMIN = 0.5, ZMAX = 2.6, PMIN = 0.2, PMAX = 1.3, P0 = 0.62;
-  let M = null, mapKey = "", worldG = null, groundTex = null, roofMats = null, pavMats = null, poolTex = null;
+  let M = null, mapKey = "", worldG = null, groundTex = null, poolTex = null;
+  let groundMesh = null, wallIM = null, fenceIM = null, trimMesh = null, poolG = null, ifl = null, solidW = [], roofNodes = [], pavNode = null;
   let pos = { x: DOOR_X, y: 320 }, path = [], raf = 0, last = 0, near = null, sitting = null, pendingSit = null, yaw = 0;
-  let map = {}, unplaced = [], areaName = "", chips = [], markers = [], anims = [], pickables = [], plotNodes = [], drag = null, roofO = 1, pavO = 0.93, cw = 0, ch = 0;
+  let map = {}, unplaced = [], areaName = "", chips = [], markers = [], anims = [], pickables = [], plotNodes = [], drag = null, cw = 0, ch = 0;
   let ang = 0, angT = 0, Z = 1, Zt = 1, pit = P0, pitT = P0, rig = null, rigKey = "";
+  let placeApplied = null, placeTarget = null, transT = 0, saved = null, cutSig = "", drv = null;
   const ptrs = new Map(); let pinch = null;
   const carsKey = () => (o.cars ? o.cars() : []).join(","), decoN = () => (o.deco ? o.deco() : 0) | 0, keyOf = T => T.tier + "|" + carsKey() + "|" + decoN();
   const ray = new THREE.Raycaster(), ndc = new THREE.Vector2(), gPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), hitV = new THREE.Vector3(), pv3 = new THREE.Vector3();
@@ -606,24 +640,28 @@ export function createWorld(o) {
       ms.forEach(m => { if (m !== MAT && m !== MATG && m !== proxyMat) { m.map?.dispose?.(); m.dispose?.(); } });
     });
   }
+  const roomInfo = p => p === "house"
+    ? { cx: M.hx + M.hw / 2, cz: M.hy + M.hh / 2, w: M.hw, d: M.hh, h: M.wallH }
+    : { cx: (PAV.x0 + PAV.x1) / 2, cz: (PAV.y0 + PAV.y1) / 2 + 4, w: PAV.x1 - PAV.x0 + 16, d: PAV.y1 - PAV.y0 + 22, h: 50 };
 
   /* 依房子等級／車子／裝潢，重建整個 3D 世界 */
   function buildScene(T) {
     if (worldG) { scene.remove(worldG); dispose(worldG); }
     worldG = new THREE.Group(); scene.add(worldG);
-    anims = []; chips = []; markers = []; pickables = []; plotNodes = [];
+    anims = []; chips = []; markers = []; pickables = []; plotNodes = []; cutSig = "";
     const hx = M.hx, hy = M.hy, hw = M.hw, hh = M.hh, eh = M.wallH, cx = hx + hw / 2, cz = hy + hh / 2;
-    // 地面
     groundTex = new THREE.CanvasTexture(paintGround(M, T)); groundTex.colorSpace = THREE.SRGBColorSpace; groundTex.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
-    const ground = new THREE.Mesh(new THREE.PlaneGeometry(WW, WH), new THREE.MeshLambertMaterial({ map: groundTex })); ground.rotation.x = -Math.PI / 2; ground.position.set(WW / 2, 0, WH / 2); ground.receiveShadow = true; worldG.add(ground);
+    groundMesh = new THREE.Mesh(new THREE.PlaneGeometry(WW, WH), new THREE.MeshLambertMaterial({ map: groundTex })); groundMesh.rotation.x = -Math.PI / 2; groundMesh.position.set(WW / 2, 0, WH / 2); groundMesh.receiveShadow = true; worldG.add(groundMesh);
+    ifl = { house: floorMesh(groundTex, hx, hy, hx + hw, hy + hh), pavilion: floorMesh(groundTex, PAV.x0 - 6, PAV.y0 - 6, PAV.x1 + 6, PAV.y1 + 12) };
+    worldG.add(ifl.house, ifl.pavilion);
     // 牆與圍籬（InstancedMesh：一次畫完）
-    const solidW = M.walls.filter(w => !w.fence), fenceW = M.walls.filter(w => w.fence), dm = new THREE.Matrix4();
+    solidW = M.walls.filter(w => !w.fence); const fenceW = M.walls.filter(w => w.fence);
     const inst = (list, color) => {
       const im = new THREE.InstancedMesh(UB, new THREE.MeshLambertMaterial({ color: C(color) }), Math.max(1, list.length)); im.frustumCulled = false; im.castShadow = true; im.receiveShadow = true;
-      list.forEach((w, i) => { dm.compose(new THREE.Vector3(w.cx, w.h / 2, w.cy), new THREE.Quaternion(), new THREE.Vector3(w.x1 - w.x0, w.h, w.y1 - w.y0)); im.setMatrixAt(i, dm); }); im.count = list.length; im.instanceMatrix.needsUpdate = true; worldG.add(im);
+      list.forEach((w, i) => { DM.compose(_p.set(w.cx, w.h / 2, w.cy), _q.set(0, 0, 0, 1), _s.set(w.x1 - w.x0, w.h, w.y1 - w.y0)); im.setMatrixAt(i, DM); }); im.count = list.length; im.instanceMatrix.needsUpdate = true; worldG.add(im); return im;
     };
-    inst(solidW, T.wall); inst(fenceW, "#b08a52");
-    // 窗戶、門框、牆頂飾邊
+    wallIM = inst(solidW, T.wall); fenceIM = inst(fenceW, "#b08a52");
+    // 窗戶、門框、牆頂飾邊（只在戶外顯示）
     const dt = new Bld(); const wc = shade(vivid(T.wall), 0.82);
     for (const w of solidW) {
       dt.box(wc, w.x1 - w.x0 + 0.6, 2.2, w.y1 - w.y0 + 0.6, w.cx, w.h - 2.2, w.cy);
@@ -633,17 +671,19 @@ export function createWorld(o) {
     }
     for (const s of [-1, 1]) dt.box("#8a5a3a", 3, eh, 7, DOOR_X + s * 19.5, 0, hy + hh);
     dt.box("#8a5a3a", 42, 3, 7.4, DOOR_X, eh - 3, hy + hh); dt.box("#cbbd9a", 38, 0.8, 12, DOOR_X, 0, hy + hh + 6);
-    worldG.add(dt.mesh());
+    trimMesh = dt.mesh(); worldG.add(trimMesh);
     // 泳池
+    poolG = null; poolTex = null;
     if (M.pool) {
+      poolG = new THREE.Group(); worldG.add(poolG);
       const p = M.pool, pw = p.x1 - p.x0, ph = p.y1 - p.y0, pb = new Bld();
       pb.box("#e9e4d6", pw + 10, 2.6, 5, (p.x0 + p.x1) / 2, 0, p.y0 - 2.5); pb.box("#e9e4d6", pw + 10, 2.6, 5, (p.x0 + p.x1) / 2, 0, p.y1 + 2.5); pb.box("#e9e4d6", 5, 2.6, ph, p.x0 - 2.5, 0, (p.y0 + p.y1) / 2); pb.box("#e9e4d6", 5, 2.6, ph, p.x1 + 2.5, 0, (p.y0 + p.y1) / 2);
-      worldG.add(pb.mesh());
+      poolG.add(pb.mesh());
       const wc2 = document.createElement("canvas"); wc2.width = wc2.height = 64; const wx = wc2.getContext("2d"); wx.fillStyle = "#3fb6e0"; wx.fillRect(0, 0, 64, 64); wx.strokeStyle = "#8fe0ff"; wx.lineWidth = 2;
       for (let k = 0; k < 4; k++) { wx.beginPath(); for (let x = 0; x <= 64; x += 4) wx.lineTo(x, 8 + k * 16 + Math.sin(x / 8 + k) * 3); wx.stroke(); }
       poolTex = new THREE.CanvasTexture(wc2); poolTex.wrapS = poolTex.wrapT = THREE.RepeatWrapping; poolTex.colorSpace = THREE.SRGBColorSpace; poolTex.repeat.set(pw / 30, ph / 30);
-      const water = new THREE.Mesh(new THREE.PlaneGeometry(pw, ph), new THREE.MeshLambertMaterial({ map: poolTex })); water.rotation.x = -Math.PI / 2; water.position.set((p.x0 + p.x1) / 2, 1.5, (p.y0 + p.y1) / 2); water.receiveShadow = true; worldG.add(water);
-    } else poolTex = null;
+      const water = new THREE.Mesh(new THREE.PlaneGeometry(pw, ph), new THREE.MeshLambertMaterial({ map: poolTex })); water.rotation.x = -Math.PI / 2; water.position.set((p.x0 + p.x1) / 2, 1.5, (p.y0 + p.y1) / 2); water.receiveShadow = true; poolG.add(water);
+    }
     // 物品
     for (const b of M.objs) {
       const g = b.art.mk(T, b); g.position.set(b.fx, 0, b.fy); if (b.seat >= 5) g.rotation.y = Math.PI; g.userData.ob = b;
@@ -653,13 +693,12 @@ export function createWorld(o) {
       }
       worldG.add(g); b.node = g;
     }
-    // 花圃（土壤＋植物；狀態改變時才重建）
+    // 花圃
     for (const pl of M.plots) {
       const g = new THREE.Group(); g.position.set(pl.fx, 0, pl.fy); g.userData.ob = pl; pl.node = g; worldG.add(g);
       if (pl.unlocked) { const px = new THREE.Mesh(new THREE.BoxGeometry(36, 30, 30), proxyMat); px.position.y = 15; px.visible = false; g.add(px); pickables.push(g); }
       plotNodes.push({ pl, g, sig: "?" });
     }
-    // 房子屋頂（依等級換造型；人在屋裡時變透明）
     buildHouseRoof(T, cx, cz, eh); buildPavilionRoof();
     // 箭頭與名稱標籤
     M.objs.forEach(b => {
@@ -670,6 +709,7 @@ export function createWorld(o) {
       if (b.seat) addMarker(b, markMat2, 0.6);
     });
     M.plots.forEach(pl => { if (pl.unlocked) addMarker(pl, markMat); });
+    applyVis(placeApplied);
   }
   function addMarker(b, mat, s = 1) { const m = new THREE.Mesh(markGeo, mat); m.scale.setScalar(s); m.userData.keep = true; m.visible = false; worldG.add(m); markers.push({ b, m }); }
   function buildHouseRoof(T, cx, cz, eh) {
@@ -691,9 +731,9 @@ export function createWorld(o) {
       for (const [x, z] of [[x0 + 16, z0 + 16], [x1 - 16, z0 + 16], [x0 + 16, z1 - 16], [x1 - 16, z1 - 16]]) { b.cyl("#e9d5a0", 7, 26, x, eh, z); b.pyr("#f6d365", 10, 30, x, eh + 26, z); }
       b.cyl("#e9d5a0", 24, 8, cx, eh + hgt - 2, cz); b.dome("#f6d365", 25, cx, eh + hgt + 6, cz, 1.1); b.cyl("#f6d365", 1, 12, cx, eh + hgt + 6 + 27, cz); b.ball("#d33", 2.4, cx, eh + hgt + 6 + 40, cz);
     }
-    const mat = MAT.clone(); mat.transparent = true; mat.side = THREE.DoubleSide; const gm = MATG.clone(); gm.side = THREE.DoubleSide;
-    const rm = b.mesh(mat, false); rm.castShadow = false; worldG.add(rm); roofMats = [mat]; 
-    if (gl.i.length) { const gmm = gl.mesh(gm, false); worldG.add(gmm); roofMats.push(gm); }
+    const mat = MAT.clone(); mat.side = THREE.DoubleSide; const gm = MATG.clone(); gm.side = THREE.DoubleSide;
+    const rm = b.mesh(mat, false); rm.castShadow = false; worldG.add(rm); roofNodes = [rm];
+    if (gl.i.length) { const gmm = gl.mesh(gm, false); worldG.add(gmm); roofNodes.push(gmm); }
   }
   function buildPavilionRoof() {
     const x0 = PAV.x0 - 10, x1 = PAV.x1 + 10, z0 = PAV.y0 - 10, z1 = PAV.y1 + 10, cx = (x0 + x1) / 2, cz = (z0 + z1) / 2, eh = 46, yR = eh + 24, ins = 46;
@@ -702,22 +742,100 @@ export function createWorld(o) {
     b.box("#f6d365", x1 - x0 - 2 * ins + 4, 2.2, 2.2, cx, yR - 1, cz); b.ball("#f6d365", 2.6, x0 + ins, yR, cz); b.ball("#f6d365", 2.6, x1 - ins, yR, cz);
     for (const zz of [z0, z1]) b.box("#f6d365", x1 - x0, 1.8, 1.8, cx, eh - 1, zz); for (const xx of [x0, x1]) b.box("#f6d365", 1.8, 1.8, z1 - z0, xx, eh - 1, cz);
     for (const [x, z] of [[x0, z0], [x1, z0], [x0, z1], [x1, z1]]) b.cone("#f6d365", 2.6, 8, x, eh, z, 0, 0, 0);
-    const mat = MAT.clone(); mat.transparent = true; mat.side = THREE.DoubleSide; const rm = b.mesh(mat, false); rm.castShadow = false; worldG.add(rm); pavMats = mat;
+    const mat = MAT.clone(); mat.side = THREE.DoubleSide; const rm = b.mesh(mat, false); rm.castShadow = false; worldG.add(rm); pavNode = rm;
   }
   function syncPlots(G) {
     for (const pn of plotNodes) {
       const pl = pn.pl, s = pl.unlocked ? G.plots[pl.i] : null, Pl = s && PLANT_BY[s.p], sig = !pl.unlocked ? "L" : s ? s.p + ":" + s.w : "E";
       if (sig === pn.sig) continue; pn.sig = sig;
-      for (let k = pn.g.children.length - 1; k >= 0; k--) { const ch = pn.g.children[k]; if (ch.geometry && ch.material === MAT) { pn.g.remove(ch); ch.geometry.dispose(); } }
+      for (let k = pn.g.children.length - 1; k >= 0; k--) { const chd = pn.g.children[k]; if (chd.geometry && chd.material === MAT) { pn.g.remove(chd); chd.geometry.dispose(); } }
       const sb = new Bld(); if (!pl.unlocked) { sb.box("#6f8a5e", 34, 2.5, 28, 0, 0, 0); } else { const wet = s ? Math.min(1, s.w / Pl.need) > 0.05 : false; sb.box("#4a3320", 36, 3, 30, 0, 0, 0); sb.box(wet ? "#5a3e26" : "#7a5a36", 32, 3.6, 26, 0, 0, 0); for (let k = 0; k < 4; k++) sb.box(wet ? "#4a3220" : "#6b4a2a", 28, 0.5, 1.6, 0, 3.4, -9 + k * 6); }
       pn.g.add(sb.mesh());
       if (Pl) { const pm = plantMesh(Pl, stageOf(s, Pl)); pm.position.y = 3; pn.g.add(pm); }
     }
   }
 
+  /* ── 室內場所：切換整個畫面 ── */
+  // 戶外／室內的可見物切換
+  function applyVis(p) {
+    const inn = !!p;
+    groundMesh.visible = !inn; farGround.visible = !inn; trimMesh.visible = !inn; fenceIM.visible = !inn;
+    if (poolG) poolG.visible = !inn;
+    wallIM.visible = !inn || p === "house";
+    ifl.house.visible = p === "house"; ifl.pavilion.visible = p === "pavilion";
+    roofNodes.forEach(m => { m.visible = !inn; }); if (pavNode) pavNode.visible = !inn;
+    for (const b of M.objs) if (b.node) b.node.visible = !inn || b.place === p;
+    for (const pn of plotNodes) pn.g.visible = !inn;
+    scene.background = inn ? INT_BG[p] : SKY; scene.fog = inn ? null : FOG;
+    cutSig = ""; if (p !== "house") setWallHeights(null);
+  }
+  // 房子室內：靠近鏡頭那一側的牆壓低，像「娃娃屋」一樣看得到裡面
+  function setWallHeights(lows) {
+    if (!wallIM) return;
+    solidW.forEach((w, i) => { const h = lows && lows[i] ? 4 : w.h; DM.compose(_p.set(w.cx, h / 2, w.cy), _q.set(0, 0, 0, 1), _s.set(w.x1 - w.x0, h, w.y1 - w.y0)); wallIM.setMatrixAt(i, DM); });
+    wallIM.instanceMatrix.needsUpdate = true;
+  }
+  function cutaway() {
+    const R = roomInfo("house"), cdx = Math.sin(ang), cdz = Math.cos(ang); let sg = "";
+    const lows = solidW.map(w => { const nx = w.horiz ? 0 : (w.cx < R.cx ? -1 : 1), nz = w.horiz ? (w.cy < R.cz ? -1 : 1) : 0, l = (nx * cdx + nz * cdz) > 0.25; sg += l ? "1" : "0"; return l; });
+    if (sg === cutSig) return; cutSig = sg; setWallHeights(lows);
+  }
+  function applyPlace(p) {
+    const was = placeApplied; placeApplied = p;
+    if (p && !was) { saved = { pitT, Zt }; pitT = pit = Math.max(pitT, 0.9); Zt = Z = 1; ang = angT; }
+    else if (!p && was && saved) { pitT = pit = saved.pitT; Zt = Z = saved.Zt; ang = angT; saved = null; }
+    applyVis(p);
+    const R = p ? roomInfo(p) : null, rr = R ? Math.max(130, Math.hypot(R.w, R.d) / 2 * 1.15) : 130, sc = sun.shadow.camera;
+    sc.left = sc.bottom = -rr; sc.right = sc.top = rr; sc.updateProjectionMatrix();
+    near = null; prompt();
+  }
+
+  /* ── 開車 ── */
+  function startDrive(ob) {
+    if (drv || !ob.node) return;
+    M.releaseCar(ob);
+    drv = { ob, x: ob.fx, y: ob.fy, h: ob.heading ?? Math.PI / 2, v: 0, target: null, exit: false, lift: 0 };
+    path = []; sitting = null; pendingSit = null; near = null; pos.x = drv.x; pos.y = drv.y; prompt();
+  }
+  function finishExit() {
+    const D = drv, ob = D.ob; ob.heading = D.h; M.placeCar(ob, D.x, D.y); ob.node.position.set(D.x, 0, D.y); ob.node.rotation.y = D.h - Math.PI / 2;
+    const rx = Math.cos(D.h), rz = -Math.sin(D.h), fx = Math.sin(D.h), fz = Math.cos(D.h);
+    const cand = [[rx, rz], [-rx, -rz], [-fx, -fz], [fx, fz]].map(([a, b]) => ({ x: D.x + a * 24, y: D.y + b * 24 }));
+    const spot = cand.find(p => !M.blocked(p.x, p.y) && !M.indoor(p.x, p.y)) || cand[0];
+    pos.x = spot.x; pos.y = spot.y; ob.sx = spot.x; ob.sy = spot.y; yaw = D.h; drv = null; path = []; near = null; prompt();
+  }
+  function driveStep(dt, t) {
+    const D = drv, id = D.ob.id, heli = id === "car_heli", sp = DRV[id] || DRV.def, maxV = sp.v;
+    let want = 0;
+    if (D.target) {
+      const dx = D.target.x - D.x, dz = D.target.y - D.y, dist = Math.hypot(dx, dz);
+      if (dist < 6) D.target = null;
+      else {
+        let da = Math.atan2(dx, dz) - D.h; while (da > Math.PI) da -= 2 * Math.PI; while (da < -Math.PI) da += 2 * Math.PI;
+        const rate = sp.t * (0.35 + 0.65 * Math.min(1, D.v / maxV)); D.h += Math.sign(da) * Math.min(Math.abs(da), rate * dt);
+        want = Math.abs(da) < 0.9 ? maxV : maxV * 0.25; if (dist < 40) want = Math.min(want, Math.max(25, dist * 1.6));
+      }
+    }
+    if (heli) { const up = D.target || D.v > 8; D.lift += ((up ? 22 : 0) - D.lift) * Math.min(1, dt * 3); if (D.lift < 10) want = 0; }
+    D.v += clamp(want - D.v, -240 * dt, 160 * dt);
+    if (D.v > 0.5) {
+      const nx = D.x + Math.sin(D.h) * D.v * dt, nz = D.y + Math.cos(D.h) * D.v * dt;
+      if (!M.carBlocked(nx, nz, heli)) { D.x = nx; D.y = nz; }
+      else if (!M.carBlocked(nx, D.y, heli)) { D.x = nx; D.v *= 0.7; }
+      else if (!M.carBlocked(D.x, nz, heli)) { D.y = nz; D.v *= 0.7; }
+      else { D.v = 0; D.target = null; }
+    }
+    pos.x = D.x; pos.y = D.y;
+    const bump = D.v > 5 ? Math.sin(t / 55) * 0.3 * (D.v / maxV) : 0;
+    D.ob.node.position.set(D.x, D.lift + bump, D.y); D.ob.node.rotation.y = D.h - Math.PI / 2;
+    const exitNow = D.exit && D.v < 2 && D.lift < 1;
+    if (exitNow) finishExit();
+    return bump;
+  }
+
   function rebuild() {
     const T = o.theme(), key = keyOf(T); if (M && key === mapKey) return;
-    const first = !M; mapKey = key; M = buildMap(T.tier, o.cars ? o.cars() : [], decoN());
+    const first = !M; mapKey = key; drv = null; M = buildMap(T.tier, o.cars ? o.cars() : [], decoN());
     if (first || M.blocked(pos.x, pos.y)) pos = { x: M.spawn.x, y: M.spawn.y };
     path = []; sitting = null; pendingSit = null; near = null; o.tagsEl.innerHTML = "";
     buildScene(T);
@@ -750,12 +868,13 @@ export function createWorld(o) {
   function info(b) {
     if (b.plot) return plotInfo(b);
     if (b.seat) return seatInfo(b);
-    if (b.garage) return { name: b.label, acts: [{ label: "打開車庫", fn: () => o.openGarage && o.openGarage() }] };
+    if (b.garage) return { name: b.label, acts: [{ label: "上車開走", fn: () => startDrive(b) }, { label: "車庫", fn: () => o.openGarage && o.openGarage() }] };
     if (b.link) return { name: b.label, acts: [{ label: "打開", fn: () => o.openView(b.link) }] };
     if (b.mail) return unplaced.length ? { name: "信箱・其他分類", acts: unplaced.slice(0, 6).map(cat => ({ label: (o.allowed(cat) ? "" : "🔒 ") + cat.name, fn: () => o.openCat(cat.id) })) } : null;
     if (b.slot) { const cat = map[b.key]; if (!cat) return null; const lock = !o.allowed(cat); return { name: cat.name, lock, acts: [{ label: lock ? "申請進入" : "進入學習", fn: () => o.openCat(cat.id) }] }; }
     return null;
   }
+  const driveInfo = () => ({ name: `駕駛中・${drv.ob.label}`, acts: [{ label: drv.ob.id === "car_heli" ? "降落並下車" : "下車", fn: () => { if (drv) { drv.exit = true; drv.target = null; } } }] });
   function tags() {
     o.tagsEl.innerHTML = ""; chips = [];
     M.objs.forEach(b => {
@@ -765,13 +884,13 @@ export function createWorld(o) {
     });
   }
   function prompt() {
-    const p = o.promptEl, i = near && info(near);
+    const p = o.promptEl, i = drv ? driveInfo() : near && info(near);
     if (!i) { p.classList.add("hidden"); p.innerHTML = ""; return; }
     p.innerHTML = `<span>${i.lock ? "🔒 " : ""}${o.esc(i.name)}</span><div class="g-acts">${i.acts.map((a, k) => `<button type="button" class="btn btn-primary btn-small" data-k="${k}">${o.esc(a.label)}</button>`).join("")}</div>`;
     p.classList.remove("hidden"); p.querySelectorAll("button").forEach(b => b.onclick = () => i.acts[Number(b.dataset.k)].fn());
   }
 
-  /* 操作：單指點一下＝走過去／互動；單指拖曳＝左右旋轉、上下俯仰；雙指／滾輪＝縮放 */
+  /* 操作：單指點一下＝走過去／互動／開車前往；單指拖曳＝左右旋轉、上下俯仰；雙指／滾輪＝縮放 */
   c.style.touchAction = "none";
   c.addEventListener("pointerdown", e => {
     ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY }); try { c.setPointerCapture(e.pointerId); } catch (_) { /* 忽略 */ }
@@ -794,23 +913,25 @@ export function createWorld(o) {
   }
   function tap(e) {
     const r = c.getBoundingClientRect(); ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1); ray.setFromCamera(ndc, cam);
+    if (drv) { if (!drv.exit && ray.ray.intersectPlane(gPlane, hitV)) drv.target = { x: hitV.x, y: hitV.z }; return; }
     const hits = ray.intersectObjects(pickables, true);
     for (const h of hits) {
       let n = h.object; while (n && !n.userData.ob) n = n.parent; const b = n && n.userData.ob; if (!b) continue;
-      if (b.inside && roofO > 0.55) continue; if (!b.plot && !b.seat && !info(b)) continue;
+      if (b.node && !b.node.visible) continue;
+      if (b.place && b.place !== placeApplied) continue;                // 室內的東西要走進去才能互動
+      if (b.plot && placeApplied) continue;
+      if (!b.plot && !b.seat && !info(b)) continue;
       activate(b); return;
     }
     if (ray.ray.intersectPlane(gPlane, hitV)) {
-      const pl = M.plots.find(p => p.unlocked && Math.abs(hitV.x - p.fx) <= 18 && Math.abs(hitV.z - p.fy) <= 16);
-      if (pl) { activate(pl); return; } walkTo(hitV.x, hitV.z);
+      if (!placeApplied) { const pl = M.plots.find(p => p.unlocked && Math.abs(hitV.x - p.fx) <= 18 && Math.abs(hitV.z - p.fy) <= 16); if (pl) { activate(pl); return; } }
+      walkTo(hitV.x, hitV.z);
     }
   }
   const root = o.rootEl || c.parentElement;
   root.querySelectorAll("[data-rot]").forEach(b => b.onclick = () => { angT += Number(b.dataset.rot) * Math.PI / 6; });
-  root.querySelectorAll("[data-tilt]").forEach(b => b.onclick = () => { pitT = clamp(pitT + Number(b.dataset.tilt) * 0.14, PMIN, PMAX); });
-  root.querySelectorAll("[data-zoom]").forEach(b => b.onclick = () => { Zt = clamp(Zt * (Number(b.dataset.zoom) > 0 ? 1.25 : 0.8), ZMIN, ZMAX); });
   const compass = root.querySelector("#gCompass");
-  if (compass) compass.onclick = () => { angT = Math.round(angT / (2 * Math.PI)) * 2 * Math.PI; pitT = P0; Zt = 1; };
+  if (compass) compass.onclick = () => { angT = Math.round(angT / (2 * Math.PI)) * 2 * Math.PI; pitT = placeApplied ? 0.9 : P0; Zt = 1; };
 
   function frame(now) {
     if (!c.offsetParent) { raf = 0; return; }
@@ -821,46 +942,66 @@ export function createWorld(o) {
     if (keyOf(T) !== mapKey) { rebuild(); assign(); tags(); prompt(); }
     const w = c.clientWidth, h = c.clientHeight; if (w && h && (w !== cw || h !== ch)) { cw = w; ch = h; renderer.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix(); }
     ang += (angT - ang) * 0.25; Z += (Zt - Z) * 0.25; pit += (pitT - pit) * 0.25;
-    // 走路
-    let moving = false;
-    if (path.length) {
-      const p = path[0], dx = p.x - pos.x, dy = p.y - pos.y, d = Math.hypot(dx, dy), step = SPEED * dt; moving = true;
-      if (d > 0.01) yaw = Math.atan2(dx, dy);
-      if (d <= step) { pos.x = p.x; pos.y = p.y; path.shift(); } else { pos.x += dx / d * step; pos.y += dy / d * step; }
+    let moving = false, bump = 0;
+    if (drv) bump = driveStep(dt, t);
+    else {
+      if (path.length) {
+        const p = path[0], dx = p.x - pos.x, dy = p.y - pos.y, d = Math.hypot(dx, dy), step = SPEED * dt; moving = true;
+        if (d > 0.01) yaw = Math.atan2(dx, dy);
+        if (d <= step) { pos.x = p.x; pos.y = p.y; path.shift(); } else { pos.x += dx / d * step; pos.y += dy / d * step; }
+      }
+      if (!moving && pendingSit) { const s = pendingSit; pendingSit = null; if (Math.hypot(pos.x - s.sx, pos.y - s.sy) < 12) { sitting = s; pos.x = s.sx; pos.y = s.sy; yaw = s.seat >= 5 ? Math.PI : 0; near = s; prompt(); } }
     }
-    if (!moving && pendingSit) { const s = pendingSit; pendingSit = null; if (Math.hypot(pos.x - s.sx, pos.y - s.sy) < 12) { sitting = s; pos.x = s.sx; pos.y = s.sy; yaw = s.seat >= 5 ? Math.PI : 0; near = s; prompt(); } }
+    // 室內場所：走進去／走出來時，淡出淡入切換整個畫面
+    const want = drv ? null : M.placeAt(pos.x, pos.y, placeTarget);
+    if (want !== placeTarget) {
+      placeTarget = want; clearTimeout(transT); if (fade) fade.classList.add("on");
+      transT = setTimeout(() => { applyPlace(placeTarget); if (fade) fade.classList.remove("on"); }, 240);
+    }
     let n = null;
-    if (sitting) n = sitting; else if (!moving) { let bd = 14; for (const b of M.inter) { const d = Math.hypot(pos.x - b.sx, pos.y - b.sy); if (d < bd && (b.plot || b.seat || info(b))) { bd = d; n = b; } } }
+    if (!drv) {
+      if (sitting) n = sitting;
+      else if (!moving) { let bd = 14; for (const b of M.inter) { if ((b.place || null) !== placeApplied) continue; const d = Math.hypot(pos.x - b.sx, pos.y - b.sy); if (d < bd && (b.plot || b.seat || info(b))) { bd = d; n = b; } } }
+    }
     if (n !== near) { near = n; prompt(); }
     const an = M.areaAt(pos.x, pos.y); if (an !== areaName) { areaName = an; o.whereEl.textContent = "📍 " + an; }
     // 貓咪（造型改變時重建）
     const L = o.look(), l2 = L.fur ? L : { ...L, fur: { color: L.skin.color } }, lk = [l2.skin.id, l2.fur?.id, l2.hair?.id, l2.outfit.id, l2.acc?.id].join("|");
     if (lk !== rigKey) { if (rig) { scene.remove(rig.root); free3(rig.root); } rig = buildCat(l2); rigKey = lk; scene.add(rig.root); }
-    rig.update(t, moving, !!sitting); rig.root.position.set(pos.x, 0, pos.y);
-    let dy = yaw - rig.root.rotation.y; while (dy > Math.PI) dy -= 2 * Math.PI; while (dy < -Math.PI) dy += 2 * Math.PI; rig.root.rotation.y += dy * 0.25;
-    // 花圃、動畫
+    if (drv) {
+      const R = RIDE[drv.ob.id] || { sx: 0, top: 10, k: 0.45 }, fx = Math.sin(drv.h), fz = Math.cos(drv.h);
+      rig.root.scale.setScalar(R.k); rig.root.position.set(drv.x + fx * R.sx, drv.lift + bump + R.top - 11.1 * R.k, drv.y + fz * R.sx); rig.root.rotation.y = drv.h; rig.update(t, false, true); yaw = drv.h;
+    } else {
+      rig.root.scale.setScalar(0.92); rig.update(t, moving, !!sitting); rig.root.position.set(pos.x, 0, pos.y);
+      let dy = yaw - rig.root.rotation.y; while (dy > Math.PI) dy -= 2 * Math.PI; while (dy < -Math.PI) dy += 2 * Math.PI; rig.root.rotation.y += dy * 0.25;
+    }
     syncPlots(o.garden()); anims.forEach(f => f(t)); if (poolTex) { poolTex.offset.x = (t / 4000) % 1; poolTex.offset.y = (t / 6000) % 1; }
-    // 屋頂淡入淡出
-    const inHouse = pos.x > M.hx - 6 && pos.x < M.hx + M.hw + 6 && pos.y > M.hy - 6 && pos.y < M.hy + M.hh + 4;
-    roofO += ((inHouse ? 0.1 : 1) - roofO) * 0.2; roofMats.forEach((m, i) => { m.opacity = (i ? 0.42 : 1) * roofO; m.visible = roofO > 0.03; });
-    const inPav = pos.x > PAV.x0 - 12 && pos.x < PAV.x1 + 12 && pos.y > PAV.y0 - 12 && pos.y < PAV.y1 + 12;
-    pavO += ((inPav ? 0.18 : 0.95) - pavO) * 0.18; pavMats.opacity = pavO;
-    // 相機（繞著角色轉；角色略偏畫面下方）
-    const D = 300 / Z, cp = Math.cos(pit), sp = Math.sin(pit);
-    cam.position.set(pos.x + Math.sin(ang) * cp * D, 14 + sp * D, pos.y + Math.cos(ang) * cp * D);
-    cam.lookAt(pos.x - Math.sin(ang) * 24, 10, pos.y - Math.cos(ang) * 24);
-    sun.position.set(pos.x + 90, 190, pos.y + 70); sun.target.position.set(pos.x, 0, pos.y); sun.target.updateMatrixWorld();
-    // 箭頭與標籤
+    // 相機
+    const cp = Math.cos(pit), sp = Math.sin(pit); let sunX = pos.x, sunZ = pos.y;
+    if (placeApplied) {
+      const R = roomInfo(placeApplied), ca = Math.abs(Math.cos(ang)), sa = Math.abs(Math.sin(ang));
+      const halfW = R.w / 2 * ca + R.d / 2 * sa + 8, halfD = R.w / 2 * sa + R.d / 2 * ca + 8, tanV = Math.tan(cam.fov * Math.PI / 360), tanH = tanV * cam.aspect;
+      const halfV = halfD * sp + R.h * 0.6 * cp + 6, D = Math.max(halfW / tanH, halfV / tanV) * 1.22 / Z;
+      const follow = clamp((Z - 1.2) / 1.2, 0, 1), tx = R.cx + (pos.x - R.cx) * follow, tz = R.cz + (pos.y - R.cz) * follow;
+      cam.position.set(tx + Math.sin(ang) * cp * D, 6 + sp * D, tz + Math.cos(ang) * cp * D); cam.lookAt(tx, 6, tz);
+      sunX = R.cx; sunZ = R.cz; if (placeApplied === "house") cutaway();
+    } else {
+      const D = 300 / Z;
+      cam.position.set(pos.x + Math.sin(ang) * cp * D, 14 + sp * D, pos.y + Math.cos(ang) * cp * D); cam.lookAt(pos.x - Math.sin(ang) * 24, 10, pos.y - Math.cos(ang) * 24);
+    }
+    sun.position.set(sunX + 90, 190, sunZ + 70); sun.target.position.set(sunX, 0, sunZ); sun.target.updateMatrixWorld();
+    // 箭頭與標籤（只顯示目前所在場所的；開車時不顯示）
     const bn = Math.sin(t / 250) * 1.6; cam.updateMatrixWorld();
     for (const { b, m } of markers) {
       let show = false, top = b.h || 30;
-      if (b.plot) { const s = o.garden().plots[b.i], Pl = s && PLANT_BY[s.p]; show = !!(Pl && s.w >= Pl.need); if (Pl) top = plantH(Pl, 4) + 3; }
-      else show = !!info(b) && !(b.inside && roofO > 0.55);
+      if (drv) show = false;
+      else if (b.plot) { const s = o.garden().plots[b.i], Pl = s && PLANT_BY[s.p]; show = !placeApplied && !!(Pl && s.w >= Pl.need); if (Pl) top = plantH(Pl, 4) + 3; }
+      else show = (b.place || null) === placeApplied && !!info(b);
       m.visible = show; if (show) m.position.set(b.fx, top + 8 + bn, b.fy);
     }
     for (const { ob, el } of chips) {
       pv3.set(ob.fx, ob.h + 16, ob.fy).project(cam);
-      const vis = pv3.z < 1 && Math.abs(pv3.x) < 1.05 && Math.abs(pv3.y) < 1.05 && !(ob.inside && roofO > 0.55);
+      const vis = !drv && (ob.place || null) === placeApplied && pv3.z < 1 && Math.abs(pv3.x) < 1.05 && Math.abs(pv3.y) < 1.05;
       el.style.display = vis ? "" : "none"; if (!vis) continue; el.style.left = ((pv3.x * 0.5 + 0.5) * 100) + "%"; el.style.top = ((-pv3.y * 0.5 + 0.5) * 100) + "%";
     }
     if (compass) compass.firstElementChild.style.transform = `rotate(${ang}rad)`;
@@ -871,8 +1012,11 @@ export function createWorld(o) {
   return {
     start() { if (!raf) { last = 0; raf = requestAnimationFrame(frame); } },
     stop() { cancelAnimationFrame(raf); raf = 0; },
-    destroy() { cancelAnimationFrame(raf); raf = 0; ac.abort(); if (worldG) dispose(worldG); renderer.dispose(); },
+    destroy() { cancelAnimationFrame(raf); raf = 0; clearTimeout(transT); ac.abort(); if (worldG) dispose(worldG); renderer.dispose(); },
     refresh() { rebuild(); assign(); tags(); prompt(); },
-    goto(name) { const s = M.spots[name]; if (s) walkTo(s.x, s.y); }
+    goto(name) {
+      if (drv) { if (!drv.exit) { const s = M.carSpots[name]; if (s) drv.target = { x: s.x, y: s.y }; } return; }
+      const s = M.spots[name]; if (s) walkTo(s.x, s.y);
+    }
   };
 }

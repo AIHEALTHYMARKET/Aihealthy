@@ -306,7 +306,7 @@ async function saveProgress(id, patch) {
   try { await setDoc(doc(db, "users", currentUser.uid, "progress", id), { ...data, updatedAt: serverTimestamp() }, { merge: true }); }
   catch (e) { console.error("進度儲存失敗", e); }
 }
-function completeLesson(id) { if (id) saveProgress(id, { position: 0, percent: 100, completed: true }); }
+function completeLesson(id) { if (id) { saveProgress(id, { position: 0, percent: 100, completed: true }); game.onLessonEnd(id); } }
 function updateProgressUI(percent) {
   if (!activeLesson) return; const b = $("lessonProgressBar"), t = $("lessonProgressText"); if (!b || !t) return;
   if (progressFor(activeLesson.id).completed) { paintLessonProgress(); return; }

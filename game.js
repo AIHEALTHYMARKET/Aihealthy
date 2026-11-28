@@ -178,7 +178,7 @@ export function onLessonComplete(id) {
 export function onNote(id, content) {
   if (!state || !id) return;
   const txt = String(content || "").trim();
-  noteLen[id] = Array.from(txt).length;                              // 每日任務：記下這個單元的筆記字數
+  noteLen[id] = Array.from(txt.replace(/\s/g, "")).length;                              // 每日任務：記下這個單元的筆記字數
   if (!state.noteAwarded[id] && txt.length >= 10) {
     state.noteAwarded[id] = true; ensureDay(); state.day.notes++; dirty = true;
     award(5, "寫下學習筆記");
@@ -223,7 +223,7 @@ async function loadDaily() {
       getDocs(collection(db, "users", user.uid, "notes")).catch(() => null)
     ]);
     progDone = {}; pr?.forEach(d => { const v = d.data(); if (v.completed || (v.percent | 0) >= 100) progDone[d.id] = true; });
-    noteLen = {}; nt?.forEach(d => { const v = d.data(), id = v.lessonId || d.id, n = Array.from(String(v.content || "").trim()).length; noteLen[id] = Math.max(noteLen[id] | 0, n); });
+    noteLen = {}; nt?.forEach(d => { const v = d.data(), id = v.lessonId || d.id, n = Array.from(String(v.content || "").replace(/\s/g, "")).length; noteLen[id] = Math.max(noteLen[id] | 0, n); });
     const ok = cats.filter(c => allowed(c) && (admin || (c.dailyCount | 0) > 0));
     const snaps = await Promise.all(ok.map(c => getDocs(query(collection(db, "lessons"), where("categoryId", "==", c.id), where("dailyTask", "==", true))).catch(e => { console.warn("讀取任務池失敗", c.id, e.code); return null; })));
     snaps.forEach(s => s && s.docs.forEach(d => dqPool.push({ id: d.id, ...d.data() })));
@@ -247,7 +247,7 @@ function checkDaily(announce) {
   if (ids.every(taskDone)) { dd.dqAll = true; dirty = true; schedule(); if (announce) note("🎉 今日學習任務完成！今天每項遊戲都能無限玩"); }
 }
 // 給 NPC 與選單用的今日狀態
-function daily() {
+export function daily() {
   const name = user?.displayName || "學員";
   if (!state) return { name, tasks: [], allDone: false, reason: "off", earned: 0, goal: DAILY_GOAL, decoLv: 0, decoMax: DECO_MAX, decoNext: "", nextRank: "" };
   ensureDay(); if (!(state.day.dq || []).length) pickDaily();
@@ -346,7 +346,7 @@ function ensureStage() {
 <div class="g-rot"><button type="button" data-rot="-1" aria-label="向左轉">⟲</button><button type="button" id="gCompass" aria-label="回到預設視角"><i>▲</i></button><button type="button" data-rot="1" aria-label="向右轉">⟳</button></div>
 <button type="button" class="g-menubtn" id="gMenuBtn">☰ 選單</button>
 <div id="gPrompt" class="g-prompt hidden"></div>
-<div class="g-goto"><button type="button" data-go="town">🏘 住宅區</button><button type="button" data-go="house">🏠 我的家</button><button type="button" data-go="garden">🌷 花園</button><button type="button" data-go="meeting">🏛 會議室</button><button type="button" data-go="lake">🎣 湖畔</button><button type="button" data-go="court">🏓 球場</button><button type="button" data-go="fruity">🍉 遊戲庭</button><button type="button" data-go="car">🚗 我的車</button></div>
+<div class="g-goto"><button type="button" data-go="town">🏘 住宅區</button><button type="button" data-go="npc">📋 任務官</button><button type="button" data-go="house">🏠 我的家</button><button type="button" data-go="garden">🌷 花園</button><button type="button" data-go="meeting">🏛 會議室</button><button type="button" data-go="lake">🎣 湖畔</button><button type="button" data-go="court">🏓 球場</button><button type="button" data-go="fruity">🍉 遊戲庭</button><button type="button" data-go="car">🚗 我的車</button></div>
 <div id="gSheet" class="g-sheet hidden"></div>
 <div id="gMenu" class="g-menu hidden"><div class="g-menu-head"><b>🏡 我的家園</b><button type="button" id="gMenuX" aria-label="關閉選單">×</button></div><div class="g-menu-body"><div id="gPanel"></div><div class="game-rank"><div class="bar"><i id="gRankBar"></i></div><span id="gNext"></span></div></div></div>
 <div id="gDlg" class="g-dlg hidden"></div>
@@ -382,7 +382,7 @@ function startLoop() {
       world = createTown({ ...base, scenes: SCENES, uid: user.uid, myName: user.displayName || "我", houses: houseList, houseVer: () => houseVer + ":" + sceneOf(rank) + ":" + (state.deco | 0) + ":" + parkedIds().join(","), others: othersNow, report, enterHome: () => setZone("home", "house"), spawn: spawnAt,
         note, catchFish, fishCount: () => basket.length, fishValue, sellFish, openFish, award ,
         fruity: { uid: user.uid, info: fruityInfo, start: fruityStart, watchAd: fruityWatchAd, reward: fruityReward, ask },
-        npcApi: { daily, goTask, openMenu: t => openMenu(t), goPlace: k => go(k) },
+        npc: { daily, goTask, openMenu: t => openMenu(t), goPlace: k => go(k) },
         pickle: createPickle({ db, uid: user.uid, name: (user.displayName || "學員").slice(0, 12), note, reward: pickleReward })
 });
       spawnAt = "";
@@ -482,10 +482,11 @@ function setZone(z, spawn) {
 }
 function go(k) {
   if (k === "town") { zone === "town" ? world.goto("house") : setZone("town"); }
-  else if (k === "meeting" || k === "lake" || k === "car" || k === "court" || k === "fruity") { zone === "town" ? world.goto(k) : setZone("town", k); }
+  else if (k === "meeting" || k === "lake" || k === "car" || k === "court" || k === "fruity" || k === "npc") { zone === "town" ? world.goto(k) : setZone("town", k); }
   else { zone === "home" ? world.goto(k) : setZone("home", k); }
 }
 
+export const goPlace = k => { if (state) setTimeout(() => { if (world) go(k); }, 80); };
 export function render() {
   const st = document.querySelector("#view-game .game-stage"); if (!st) return;
   if (!state) { st.innerHTML = "<div class='empty-state' style='color:#b8c3d2'>遊戲資料尚未載入。請確認 Firestore Rules 已更新後，按右上角 ↻ 重新整理。</div>"; return; }

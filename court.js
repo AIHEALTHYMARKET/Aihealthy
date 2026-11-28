@@ -5,7 +5,7 @@
    ・比賽介面：計分、時機條、「發球／回擊」大按鈕（也可以直接點畫面）
    ・開賽時角色走到自己那一側站定、結束後走出球場、視角自動對準球場 */
 import * as THREE from "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js";
-import { Bld, buildCat } from "./world.js";
+import { Bld, buildCat , MATG } from "./world.js";
 
 export const COURT = { cx: 1240, cz: 215, L: 120, W: 54 };
 const { cx: CX, cz: CZ, L, W } = COURT;
@@ -30,6 +30,7 @@ function injectCss() {
 .pk-row{display:flex;gap:8px}
 .pk-btn{flex:1;height:58px;font-size:20px;font-weight:900;border:0;border-radius:16px;background:linear-gradient(135deg,#ffe03a,#f0a800);color:#3a2600;box-shadow:0 6px 16px #0007;touch-action:manipulation}
 .pk-btn:disabled{opacity:.45}
+.pk-hud.pk-spec{bottom:104px}
 .pk-sec,.pk-leave{height:58px;padding:0 14px;border-radius:16px;border:1px solid #ffffff44;background:#101827ee;color:#fff;font-weight:800;font-size:13px}
 .pk-pop{position:absolute;left:50%;bottom:100%;transform:translate(-50%,0);font-size:26px;font-weight:900;color:#fff;text-shadow:0 2px 0 #000a,0 0 12px #000;opacity:0;pointer-events:none;white-space:nowrap}
 .pk-pop.show{animation:pkpop .9s ease-out forwards}
@@ -66,7 +67,7 @@ function courtMeshes(solids) {
   b.cyl("#6b4a2a", 1.4, 22, SIGN.x, 0, SIGN.z); b.box("#ffffff", 32, 17, 1.8, SIGN.x, 18, SIGN.z); b.box("#1f6fb5", 30, 15, 2, SIGN.x, 19, SIGN.z);
   b.ball("#ffe03a", 4, SIGN.x - 7, 26.5, SIGN.z + 1.6); b.box("#e0452e", 9, 1.4, 1.2, SIGN.x + 6, 27, SIGN.z + 1.7, 0, 0, 0.4); b.box("#ffffff", 20, 1.6, 1.2, SIGN.x, 21, SIGN.z + 1.7);
   solids.push([SIGN.x - 4, SIGN.z - 3, SIGN.x + 4, SIGN.z + 3]);
-  return { solid: b.mesh(), glass: gl.mesh(undefined, false) };
+  return { solid: b.mesh(), glass: gl.mesh(MATG, false) };
 }
 const mkPaddle = col => { const b = new Bld(); b.ell(col, 0.5, 4.6, 3.8, 0, 7.4, 0); b.ell("#ffffff", 0.6, 1.2, 1, 0, 7.4, 0.8); b.box("#2b2f3a", 1, 4.6, 1.6, 0, 0.6, 0); return b.mesh(); };
 

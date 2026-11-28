@@ -2,14 +2,16 @@
    ・中央廣場：環形圓環＋公共會議室。
    ・一條蜿蜒的曲線街道從廣場延伸出去，住戶沿街兩側交錯排列，街道盡頭是圓形迴轉道。
    ・每位學員的「整個庭院」都會顯示（房子、前庭、泳池、花園…），內容與該學員的獎銜、裝潢進度一致。
-   ・【新】停車開車：每位住戶的車庫車輛會停在自家門前的路邊。走到自己的車旁按「上車開走」，就能開著車在整個住宅區跑；
+   ・停車開車：每位住戶的車庫車輛會停在自家門前的路邊。走到自己的車旁按「上車開走」，就能開著車在整個住宅區跑；
      按「下車」把車停在原地（離家近就自動回到車位）。其他在線玩家也看得到你開車、停車。
-   ・【新】風景湖：廣場西邊有一座湖，湖上有一座可以走上去的小木橋，湖邊與橋上都有釣魚點。
+   ・風景湖：廣場西邊有一座湖，湖上有一座可以走上去的小木橋，湖邊與橋上都有釣魚點。
      站上釣魚點按「拋竿」，浮標下沉時按「拉竿」就能釣魚；釣到的魚放進魚簍，到湖邊的魚販攤位（或選單的「魚簍」）賣成 coin。
+   ・【新】匹克球場：廣場東邊（court.js＋pickle.js）。走到告示牌選擇「找學員對戰」或「與 NPC 對打」。
    ・靠近的住戶才會建立 3D 模型，走遠會釋放，住戶多也不卡。 */
 import * as THREE from "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js";
 import { shade, vivid } from "./cat.js";
 import { Bld, MAT, MATG, buildCat, MODEL, ROOF, HW, HH, GY, buildMap, plantMesh, PLANTS, CAR_BY } from "./world.js";
+import { createCourt } from "./court.js";
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const r1 = v => Math.round(v * 10) / 10;
@@ -123,7 +125,7 @@ function fishMesh(col) {
 export function createTown(o) {
   const c = o.canvas; let renderer;
   try { renderer = new THREE.WebGLRenderer({ canvas: c, antialias: true, powerPreference: "high-performance" }); }
-  catch (e) { o.whereEl.textContent = "此裝置不支援 3D 畫面"; return { start() {}, stop() {}, destroy() {}, refresh() {}, goto() {}, beat() {} }; }
+  catch (e) { o.whereEl.textContent = "此裝置不支援 3D 畫面"; return { start() {}, stop() {}, destroy() { o.pickle?.destroy?.(); }, refresh() {}, goto() {}, beat() {} }; }
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2)); renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   o.tagsEl.innerHTML = "";
   const ac = new AbortController(), sig = { signal: ac.signal };
@@ -154,6 +156,9 @@ export function createTown(o) {
   let drv = null, myAway = null, fs = null, fx = [];          // 開車、停在外面的車、釣魚、飛起來的魚
   const ptrs = new Map(), peers = new Map(), peerNow = new Map();
   let myRig = null, myKey = "", myEl = null, myRod = null;
+  // 匹克球場（court.js 建立一次；每次 build() 重新登記碰撞、點擊區、箭頭與名牌）
+  let court = null, courtG = null, courtWalk = false, fbl = 0, hadFocus = false, lastFc = null;
+  const courtReg = { solids: [], proxies: [], markers: [], labels: [] };
   const mapCache = new Map();
   const mapFor = (tier, deco) => { const k = tier + "|" + deco; let m = mapCache.get(k); if (!m) { m = buildMap(tier, [], deco, true); mapCache.set(k, m); } return m; };
 
@@ -377,6 +382,8 @@ export function createTown(o) {
     discAt(PLAZA.x, PLAZA.y, RING_IN, 0.05, "#cfc8b8");
     annulus(RING_IN, RING_OUT + 12, 0.06, "#d8d2c4"); annulus(RING_IN + 6, RING_OUT, 0.1, "#8e949e");
     discAt(end.x, end.y, 76, 0.06, "#d8d2c4"); discAt(end.x, end.y, 64, 0.1, "#8e949e"); discAt(end.x, end.y, 24, 0.14, "#78c45f");
+    // 通往匹克球場大門的小徑（廣場圓環 → 球場西側大門）
+    rb.quad("#d8c89a", [1040, 0.11, 202], [1166, 0.11, 202], [1166, 0.11, 228], [1040, 0.11, 228]);
     worldG.add(rb.mesh(MAT, false));
     { const m = MODEL.tree.mk(S0, {}); m.position.set(end.x, 0, end.y); m.scale.setScalar(0.8); worldG.add(m); solids.push([end.x - 24, end.y - 24, end.x + 24, end.y + 24]); }
 
@@ -390,12 +397,12 @@ export function createTown(o) {
       });
     }
 
-    /* 廣場：公共會議室與周圍的樹 */
+    /* 廣場：公共會議室與周圍的樹（k===0 是東邊那棵，會擋住去球場的路，所以跳過） */
     const pv = pavilionGroup(S0, anims); pv.g.scale.setScalar(PK); pv.g.position.set(PLAZA.x, 0, PLAZA.y); worldG.add(pv.g); pavMat = pv.mat;
     const R = (cx, cy, hx, tp, bt) => { const [a, b] = W(cx, cy); return [a - hx * PK, b - tp * PK, a + hx * PK, b + bt * PK]; };
     [[466, 34], [616, 34], [466, 132], [541, 132], [616, 132]].forEach(([x, y]) => solids.push(R(x, y, 5, 5, 5)));
     solids.push(R(541, 92, 48, 14, 2), R(541, 40, 30, 6, 4));
-    for (let k = 0; k < 12; k++) { const a = k / 12 * Math.PI * 2; if (Math.abs(Math.atan2(Math.sin(a - Math.PI / 2), Math.cos(a - Math.PI / 2))) < 0.5) continue; const x = PLAZA.x + Math.cos(a) * (RING_OUT + 40), z = PLAZA.y + Math.sin(a) * (RING_OUT + 40), m = MODEL.tree.mk(S0, {}); m.position.set(x, 0, z); m.scale.setScalar(0.8); worldG.add(m); solids.push([x - 5, z - 5, x + 5, z + 5]); }
+    for (let k = 0; k < 12; k++) { const a = k / 12 * Math.PI * 2; if (k === 0 || Math.abs(Math.atan2(Math.sin(a - Math.PI / 2), Math.cos(a - Math.PI / 2))) < 0.5) continue; const x = PLAZA.x + Math.cos(a) * (RING_OUT + 40), z = PLAZA.y + Math.sin(a) * (RING_OUT + 40), m = MODEL.tree.mk(S0, {}); m.position.set(x, 0, z); m.scale.setScalar(0.8); worldG.add(m); solids.push([x - 5, z - 5, x + 5, z + 5]); }
     houseLabels.push({ el: mkLabel("🏛 公共會議室", "obj"), x: PLAZA.x, y: 62, z: PLAZA.y });
     for (let k = 1; k <= 8; k++) { const [wx, wz] = W(505 + 24 * ((k - 1) % 4), k <= 4 ? 66 : 104), ob = { seat: k, sx: wx, sy: wz, fx: wx, fz: wz }; seats.push(ob); proxy(ob, 12, 18, 12, wx, 9, wz); addMarker(ob, 22, markMat2); }
     { const [wx, wz] = W(541, 40), [fx0, fz0] = W(541, 58); screenOb = { screen: 1, sx: fx0, sy: fz0, fx: wx, fz: wz }; proxy(screenOb, 60 * PK, 40, 12, wx, 22, wz); addMarker(screenOb, 46); }
@@ -414,6 +421,14 @@ export function createTown(o) {
     fishSpots.forEach(s => { s.fx = s.sx; s.fz = s.sy; s.r = 14; addMarker(s, 20); });
     stallOb = { stall: 1, sx: STALL.x, sy: STALL.y + 28, fx: STALL.x, fz: STALL.y, r: 20 }; addMarker(stallOb, 40);
     houseLabels.push({ el: mkLabel("🎣 湖畔釣魚區", "obj"), x: LAKE.x, y: 26, z: LAKE.y }, { el: mkLabel("🐟 魚販", "obj"), x: STALL.x, y: 40, z: STALL.y });
+
+    /* 匹克球場：重新登記碰撞、點擊區、箭頭與名牌（球場本體的 3D 模型是 court 自己的群組，不隨 build 重建） */
+    if (court) {
+      courtReg.solids.forEach(r => solids.push(r));
+      courtReg.proxies.forEach(a => proxy(...a));
+      courtReg.markers.forEach(a => addMarker(...a));
+      courtReg.labels.forEach(([t, x, y, z]) => houseLabels.push({ el: mkLabel(t, "obj"), x, y, z }));
+    }
 
     /* 住戶的庭院位置（沿著曲線街道，兩側交錯），以及停在路邊的車 */
     H.forEach((h, i) => {
@@ -457,7 +472,7 @@ export function createTown(o) {
     if (drv) { const nc = mineCars.find(cc => cc.idx === drv.c.idx && cc.id === drv.c.id); if (nc) drv.c = nc; else drv = null; }
     if (myAway) { const nc = mineCars.find(cc => cc.idx === myAway.c.idx && cc.id === myAway.c.id); if (nc) myAway.c = nc; else myAway = null; }
     solids.forEach(markAA);
-    inter = [doorOb, ...seats, screenOb, ...fishSpots, stallOb, ...mineCars.map(cc => cc.ob)].filter(Boolean);
+    inter = [doorOb, ...seats, screenOb, ...fishSpots, stallOb, ...mineCars.map(cc => cc.ob), court && court.ob].filter(Boolean);
     if (!doorOb) doorOb = { home: 1, sx: PLAZA.x, sy: PLAZA.y + 70, fx: PLAZA.x, fz: PLAZA.y + 70 };
     if (!drv && blocked(pos.x, pos.y)) pos = { x: doorOb.sx, y: doorOb.sy };
     path = []; near = null; prompt();
@@ -465,7 +480,7 @@ export function createTown(o) {
   }
   const picks = () => lotPick.concat(lots.filter(l => l.built && l.proxy).map(l => l.proxy));
 
-  /* ───────── 互動：回家、開會、開車、釣魚、賣魚 ───────── */
+  /* ───────── 互動：回家、開會、開車、釣魚、賣魚、打匹克球 ───────── */
   const screenCat = () => { const cs = o.cats(); return cs.find(x => x.spot === "screen") || cs.find(x => x.type === "mp3") || cs[0] || null; };
   const taken = n => o.others().some(p => p.mode === "sit" && p.seat === n);
   const stand = () => { sitting = null; pendingSit = null; report(); prompt(); };
@@ -481,6 +496,7 @@ export function createTown(o) {
     fs.phase = "wait"; fs.biteAt = performance.now() + 2000 + Math.random() * 4500; prompt();
   }
   function info(b) {
+    if (b.court) return court ? court.info(b) : null;
     if (b.home) return { name: "我的家", acts: [{ label: "回家", fn: () => o.enterHome() }] };
     if (b.seat) {
       if (sitting === b) { const sc = info(screenOb), acts = [{ label: "起身", fn: stand }]; if (sc) acts.push({ label: (sc.lock ? "申請進入：" : "投影幕：") + sc.name, fn: sc.acts[0].fn }); return { name: `座位 ${b.seat}・開會中`, acts }; }
@@ -514,7 +530,8 @@ export function createTown(o) {
     } else if (fs) o.report({ x: pos.x, y: pos.y, tx: fs.spot.wx, ty: fs.spot.wy, yaw, mode: "fish", seat: 0, cs: csNow() });
     else { const tg = path.length ? path[path.length - 1] : pos; o.report({ x: pos.x, y: pos.y, tx: tg.x, ty: tg.y, yaw, mode: sitting ? "sit" : "idle", seat: sitting ? sitting.seat : 0, cs: csNow() }); }
   }
-  function walkTo(x, y) { if (drv) return; fs = null; sitting = null; pendingSit = null; path = findPath(pos.x, pos.y, x, y); near = null; prompt(); report(); }
+  // 比賽中不能自己亂走（court 自己的 walkTo 會設 courtWalk=true 放行）
+  function walkTo(x, y) { if (drv || (court && court.playing() && !courtWalk)) return; fs = null; sitting = null; pendingSit = null; path = findPath(pos.x, pos.y, x, y); near = null; prompt(); report(); }
 
   /* ── 開車 ── */
   function startDrive(cc) {
@@ -584,6 +601,7 @@ export function createTown(o) {
   c.addEventListener("wheel", e => { e.preventDefault(); Zt = clamp(Zt * Math.exp(-e.deltaY * 0.0012), ZMIN, ZMAX_Z); }, { passive: false, signal: ac.signal });
   function activate(b) { if (near === b && !path.length) { const i = info(b); if (i) i.acts[0].fn(); return; } walkTo(b.sx, b.sy); if (b.seat) pendingSit = b; }
   function tap(e) {
+    if (court && court.playing()) { court.press(); return; }   // 比賽中：點畫面＝發球／回擊
     const r = c.getBoundingClientRect(); ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1); ray.setFromCamera(ndc, cam);
     if (drv) { if (!drv.exit && ray.ray.intersectPlane(gPlane, hitV)) { drv.target = { x: hitV.x, y: hitV.z }; report(); } return; }
     for (const h of ray.intersectObjects(picks(), true)) { const b = h.object.userData.ob; if (b && info(b)) { activate(b); return; } }
@@ -658,6 +676,7 @@ export function createTown(o) {
     }
   }
   function areaOf(inPav) {
+    if (pos.x > 1160 && pos.x < 1320 && pos.y > 165 && pos.y < 265) return "匹克球場";
     if (Math.hypot(pos.x - PLAZA.x, pos.y - PLAZA.y) < RING_OUT + 14) return inPav ? "公共會議室" : "中央廣場";
     const ex = (pos.x - LAKE.x) / (LAKE.rx + 60), ez = (pos.y - LAKE.y) / (LAKE.rz + 60); if (ex * ex + ez * ez < 1) return "湖畔";
     for (const l of lots) { const dx = pos.x - l.ax, dz = pos.y - l.az, lx = dx * l.cs - dz * l.sn, lz = dx * l.sn + dz * l.cs; if (Math.abs(lx) <= LOT_HALF && lz >= -5 && lz <= ZMAX) return l.mine ? "我的家" : (l.h.name || "住戶") + "的家"; }
@@ -719,12 +738,21 @@ export function createTown(o) {
       f.m.position.set(f.a[0] + (pos.x - f.a[0]) * u, ev + 2 + 16 * Math.sin(Math.PI * u), f.a[1] + (pos.y - f.a[1]) * u); f.m.rotation.set(0, Math.atan2(-(pos.y - f.a[1]), pos.x - f.a[0]), u * 7);
     }
     syncPeers(dt, t); syncCars();
+    // 匹克球場：球、球拍、NPC、場邊計分板與比賽介面（court 的 now 要用 Date.now()，與 pickle.js 的時間基準相同）
+    if (court) {
+      court.update(t, Date.now());
+      if (court.playing() && (fs || sitting || pendingSit)) { fs = null; sitting = null; pendingSit = null; prompt(); }
+    }
     if (Math.hypot(pos.x - PLAZA.x, pos.y - PLAZA.y) < 600) anims.forEach(f => f(t));
     if (Math.hypot(pos.x - LAKE.x, pos.y - LAKE.y) < 520) lakeAnims.forEach(f => f(t));
     wtex.offset.x = (t / 4000) % 1; wtex.offset.y = (t / 6000) % 1; ltex.offset.x = (t / 5200) % 1; ltex.offset.y = (t / 7400) % 1;
-    // 相機
-    const D = (drv ? 270 : 210) / Z, cp = Math.cos(pit), sp = Math.sin(pit);
-    cam.position.set(pos.x + Math.sin(ang) * cp * D, 10 + ev + sp * D, pos.y + Math.cos(ang) * cp * D); cam.lookAt(pos.x - Math.sin(ang) * 14, 6 + ev, pos.y - Math.cos(ang) * 14); cam.updateMatrixWorld();
+    // 相機（比賽中：開賽時轉到自己身後、拉遠並對準球場中央）
+    const fc = court ? court.camFocus() : null; if (fc) lastFc = fc;
+    if (fc && !hadFocus) { const tg = court.side() === 1 ? -Math.PI / 2 : Math.PI / 2; angT = tg + Math.PI * 2 * Math.round((angT - tg) / (Math.PI * 2)); pitT = Math.max(pitT, 0.8); }
+    hadFocus = !!fc; fbl += ((fc ? 1 : 0) - fbl) * 0.12; if (!fc && fbl < 0.01) fbl = 0;
+    const cx0 = lastFc ? pos.x + (lastFc.x - pos.x) * fbl : pos.x, cz0 = lastFc ? pos.y + (lastFc.z - pos.y) * fbl : pos.y;
+    const D = ((drv ? 270 : 210) + 100 * fbl) / Z, cp = Math.cos(pit), sp = Math.sin(pit);
+    cam.position.set(cx0 + Math.sin(ang) * cp * D, 10 + ev + sp * D, cz0 + Math.cos(ang) * cp * D); cam.lookAt(cx0 - Math.sin(ang) * 14, 6 + ev, cz0 - Math.cos(ang) * 14); cam.updateMatrixWorld();
     sun.position.set(pos.x + 120, 240, pos.y + 90); sun.target.position.set(pos.x, 0, pos.y); sun.target.updateMatrixWorld();
     // 箭頭與名牌
     const bn = Math.sin(t / 250) * 1.6;
@@ -745,8 +773,21 @@ export function createTown(o) {
   const carSpotFor = name => {
     if (name === "meeting") return { x: PLAZA.x, y: PLAZA.y + 70 };
     if (name === "lake") return { x: LAKE.x + LAKE.rx + 52, y: 262 };
+    if (name === "court") return { x: 1120, y: 218 };
     const cc = myCar(); return cc ? { x: cc.home.x, y: cc.home.z } : { x: PLAZA.x, y: PLAZA.y + 70 };
   };
+
+  /* 建立匹克球場（只建立一次；ctx 由 town 提供）。proxy／marker／label 先登記在 courtReg，每次 build() 重新套用。 */
+  courtG = new THREE.Group(); scene.add(courtG);
+  court = createCourt({
+    pickle: o.pickle, root: courtG, solids: courtReg.solids, uiRoot: root,
+    proxy: (...a) => courtReg.proxies.push(a),
+    addMarker: (...a) => courtReg.markers.push(a),
+    label: (...a) => courtReg.labels.push(a),
+    getPos: () => pos, report, note: m => o.note(m),
+    walkTo: (x, y) => { courtWalk = true; try { walkTo(x, y); } finally { courtWalk = false; } },
+    lock: (x, y, yw) => { if (drv) return; path = []; fs = null; sitting = null; pendingSit = null; pos.x = x; pos.y = y; yaw = yw; near = null; }
+  });
 
   myEl = mkLabel(o.myName || "我", "who me");
   build();
@@ -754,6 +795,7 @@ export function createTown(o) {
     let sp;
     if (o.spawn === "meeting") sp = { x: PLAZA.x, y: PLAZA.y + 70 };
     else if (o.spawn === "lake") sp = { x: fishSpots[0].sx, y: fishSpots[0].sy };
+    else if (o.spawn === "court") sp = { x: 1130, y: 218 };
     else if (o.spawn === "car" && myCar()) sp = standNear(myCar());
     else sp = { x: doorOb.sx, y: doorOb.sy };
     pos = { x: sp.x, y: sp.y }; yaw = 0;
@@ -765,6 +807,7 @@ export function createTown(o) {
     beat() { report(); },
     destroy() {
       cancelAnimationFrame(raf); raf = 0; ac.abort();
+      if (court) { court.destroy(); court = null; } if (courtG) scene.remove(courtG); o.pickle?.destroy?.();
       peers.forEach(e => { if (e.rig) { scene.remove(e.rig.root); free3(e.rig.root); } removeCar(e); if (e.rod) { scene.remove(e.rod); freeRod(e.rod); } e.el.remove(); }); peers.clear();
       fx.forEach(f => { scene.remove(f.m); free3(f.m); }); fx = [];
       if (myRod) { scene.remove(myRod); freeRod(myRod); }
@@ -773,9 +816,11 @@ export function createTown(o) {
     },
     refresh() { if (o.houseVer() !== hv) build(); prompt(); },
     goto(name) {
+      if (court && court.playing()) { o.note("比賽中，請先按「離開」"); return; }
       if (drv) { if (!drv.exit) { drv.target = carSpotFor(name); report(); } return; }
       if (name === "meeting") walkTo(PLAZA.x, PLAZA.y + 70);
       else if (name === "lake") walkTo(fishSpots[0].sx, fishSpots[0].sy);
+      else if (name === "court") walkTo(1148, 218);
       else if (name === "car" && myCar()) { const p = standNear(myCar()); walkTo(p.x, p.y); }
       else walkTo(doorOb.sx, doorOb.sy);
     }

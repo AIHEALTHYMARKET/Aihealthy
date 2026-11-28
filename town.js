@@ -17,6 +17,7 @@ import { createCourt } from "./court.js";
 import { createFruity } from "./fruity.js";
 import { createNpc, NPC_STAND } from "./npc.js";
 import { createWeatherFx } from "./weather.js";
+import { createLamps } from "./lamps.js";
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const r1 = v => Math.round(v * 10) / 10;
@@ -142,6 +143,7 @@ export function createTown(o) {
   Object.assign(sun.shadow.camera, { left: -170, right: 170, top: 170, bottom: -170, near: 10, far: 800 }); sun.shadow.camera.updateProjectionMatrix(); sun.shadow.bias = -0.0005; sun.shadow.normalBias = 0.5;
   scene.add(sun, sun.target);
   const wxFx = createWeatherFx({ scene, sun, hemi, sky: SKYC, fog: FOGO });   // 即時天氣：峇株巴轄
+  const lamps = createLamps(scene);                                              // 路燈：天暗、下雨時自動點亮
   const markGeo = new THREE.ConeGeometry(2.6, 6, 8).rotateX(Math.PI), markMat = new THREE.MeshBasicMaterial({ color: "#ffd24a" }), markMat2 = new THREE.MeshBasicMaterial({ color: "#cfe3ff" });
   const proxyMat = new THREE.MeshBasicMaterial({ color: "#000" });
   const ray = new THREE.Raycaster(), ndc = new THREE.Vector2(), gPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), hitV = new THREE.Vector3(), v3 = new THREE.Vector3();
@@ -408,6 +410,16 @@ export function createTown(o) {
         const x = P.x + (-dz * side) * 38, z = P.y + (dx * side) * 38, id = (side === 1) === (k % 2 === 0) ? "tree" : "lamp";
         const m = MODEL[id].mk(S0, {}); m.position.set(x, 0, z); m.scale.setScalar(0.8); worldG.add(m); solids.push([x - 4, z - 4, x + 4, z + 4]);
       });
+    }
+
+    /* 路燈：沿街兩側交錯排列，另外廣場、球場、遊戲庭、湖邊、任務官都有 */
+    {
+      const lp = [];
+      for (let s = 50, k = 0; s < roadLen; s += 90, k++) { const P = at(s), th = heading(s), side = k % 2 ? -1 : 1; lp.push({ x: P.x - Math.sin(th) * side * 44, z: P.y + Math.cos(th) * side * 44 }); }
+      for (let a = 0; a < 8; a++) { const t = a * Math.PI / 4 + Math.PI / 8; lp.push({ x: PLAZA.x + Math.cos(t) * 178, z: PLAZA.y + Math.sin(t) * 178 }); }
+      lp.push({ x: PLAZA.x, z: PLAZA.y - 10 }, { x: 770, z: 336 }, { x: 830, z: 336 });
+      [[1160, 150], [1320, 150], [1160, 282], [1320, 282], [1240, 120], [535, 132], [685, 132], [610, 30], [590, 170], [590, 330], [290, 170], [290, 330], [440, 120], [440, 380]].forEach(([x, z]) => lp.push({ x, z }));
+      lamps.setPoints(lp);
     }
 
     /* 廣場：公共會議室與周圍的樹（k===0 是東邊那棵，會擋住去球場的路，所以跳過） */
@@ -796,7 +808,7 @@ export function createTown(o) {
     for (const l of houseLabels) place(l.el, l.x, l.y, l.z, Math.hypot(pos.x - l.x, pos.y - l.z) < 380);
     if (myEl) place(myEl, pos.x, (drv ? 24 : 21) + ev, pos.y);
     if (compass) compass.firstElementChild.style.transform = `rotate(${ang}rad)`;
-    wxFx.update(dt, cam, false);
+    wxFx.update(dt, cam, false); lamps.update(wxFx.lamp(), pos.x, pos.y);
     renderer.render(scene, cam);
   }
 
@@ -864,7 +876,7 @@ export function createTown(o) {
     stop() { cancelAnimationFrame(raf); raf = 0; },
     beat() { report(); },
     destroy() {
-      cancelAnimationFrame(raf); raf = 0; ac.abort(); wxFx.destroy();
+      cancelAnimationFrame(raf); raf = 0; ac.abort(); wxFx.destroy(); lamps.destroy();
       if (court) { court.destroy(); court = null; } if (courtG) scene.remove(courtG); o.pickle?.destroy?.();
       if (fruity) { fruity.destroy(); fruity = null; } if (fruG) scene.remove(fruG);
       if (npc) { npc.destroy(); npc = null; } if (npcG) scene.remove(npcG);

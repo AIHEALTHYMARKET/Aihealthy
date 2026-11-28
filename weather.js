@@ -141,7 +141,7 @@ export function createWeatherFx(o) {
     duskTop: new THREE.Color("#6674c4"), duskHor: new THREE.Color("#ff9a64"), grayTop: new THREE.Color("#7a8593"), grayHor: new THREE.Color("#a6b0bb"),
     moonL: new THREE.Color("#8fa4d8"), duskL: new THREE.Color("#ffb070"), nightHem: new THREE.Color("#5a6fa8"), nightGnd: new THREE.Color("#2a3a38")
   };
-  let indoor = false;
+  let indoor = false, lampV = 0;
 
   function update(dt, cam, inside) {
     dt = clamp(dt || 0.016, 0, 0.1);
@@ -152,7 +152,9 @@ export function createWeatherFx(o) {
     if (indoor) {   // 室內：光線恢復原樣
       hemi.intensity = h0; sun.intensity = s0; hemi.color.copy(hc0); hemi.groundColor.copy(hg0); sun.color.copy(sc0); return;
     }
-    const { L, G } = T, cm = clamp(S.cloud * 0.9 + S.fog * 0.5, 0, 1);
+    const { L, G } = T;
+    lampV = clamp(Math.max((0.92 - L) / 0.55, S.rain * 0.95, S.storm, S.fog * 0.8, S.cloud > 0.8 ? 0.35 : 0), 0, 1);   // 路燈亮度：天暗、下雨、起霧都會點亮
+    const cm = clamp(S.cloud * 0.9 + S.fog * 0.5, 0, 1);
 
     // 閃電（雷雨）
     if (S.storm > 0.5) { flashT -= dt; if (flashT <= 0) { flash = 1; flashT = 4 + Math.random() * 9; if (Math.random() < 0.5) setTimeout(() => { flash = Math.max(flash, 0.8); }, 140); } }
@@ -181,8 +183,8 @@ export function createWeatherFx(o) {
     skyG.position.copy(cam.position);
 
     // 光線
-    hemi.intensity = h0 * (0.36 + 0.64 * L) * (1 - 0.16 * cm) * (1 - 0.14 * S.rain) + flash * 1.1;
-    sun.intensity = s0 * (0.1 + 0.9 * L) * (1 - 0.5 * cm) * (1 - 0.25 * S.rain) + flash * 0.9;
+    hemi.intensity = h0 * (0.64 + 0.36 * L) * (1 - 0.16 * cm) * (1 - 0.14 * S.rain) + flash * 1.1;
+    sun.intensity = s0 * (0.3 + 0.7 * L) * (1 - 0.5 * cm) * (1 - 0.25 * S.rain) + flash * 0.9;
     hemi.color.copy(P.nightHem).lerp(hc0, L); hemi.groundColor.copy(P.nightGnd).lerp(hg0, L);
     sun.color.copy(P.moonL).lerp(sc0, L); sun.color.lerp(P.duskL, gl * 0.7);
 
@@ -215,7 +217,7 @@ export function createWeatherFx(o) {
   }
 
   return {
-    update,
+    update, lamp: () => (indoor ? 0 : lampV),
     destroy() {
       scene.remove(skyG, cg, rain);
       dome.geometry.dispose(); domeMat.dispose(); sunM.geometry.dispose(); sunM.material.dispose(); moonM.geometry.dispose(); moonM.material.dispose();

@@ -2,10 +2,11 @@
    球場位在中央廣場東邊：藍色球場、白線、球網、圍籬（西側有門）、場邊長椅、告示牌、場邊計分板。
    比賽規則與連線同步都在 pickle.js（15 分制、時機回擊、NPC 或學員對戰）；這裡負責：
    ・3D 球場、球、球拍、NPC 貓咪、場邊計分板
-   ・比賽介面：計分、時機條、「發球／回擊」大按鈕（也可以直接點畫面）
-   ・開賽時角色走到自己那一側站定、結束後走出球場、視角自動對準球場 */
+   ・【新】角色會在自己那半場跑動：球飛過來時跑向落點，打完回到準備位置（雙方位置都由比賽狀態推算，連線雙方看到的一致）
+   ・【新】比賽介面縮小：比分在右上角、「回擊」按鈕是右下角小圓鈕（也可以直接點畫面），不再擋住球場
+   ・開賽時角色走到自己那一側、結束後走出球場、視角自動對準球場 */
 import * as THREE from "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js";
-import { Bld, buildCat , MATG } from "./world.js";
+import { Bld, buildCat, MATG } from "./world.js";
 
 export const COURT = { cx: 1240, cz: 215, L: 120, W: 54 };
 const { cx: CX, cz: CZ, L, W } = COURT;
@@ -15,24 +16,34 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const spotOf = s => ({ x: CX + (s === 1 ? -46 : 46), y: CZ, yaw: s === 1 ? Math.PI / 2 : -Math.PI / 2 });   // 1＝西側（面向東）、2＝東側（面向西）
 const NPC_LOOK = { skin: { id: "npc_b", breed: "british" }, fur: { id: "npc_f", color: "#f6f0e6" }, hair: null, outfit: { id: "npc_o", kind: "hoodie", color: "#3a6fd0", color2: "#2a4f9a" }, acc: { id: "npc_a", kind: "cap" } };
 
+/* 跑位：每一球的落點只由「步數」決定，所以連線雙方、NPC、觀戰者都算得出同一個位置 */
+const RUN = 105;                                                       // 跑動速度（單位／秒）
+const ready = s => { const p = spotOf(s); return { x: p.x, z: CZ }; };   // 準備位置
+const land = (s, step) => ({                                           // 接球落點：在自己半場內，離網 30～56、左右 ±19
+  x: CX + (s === 1 ? -1 : 1) * (30 + (Math.sin(step * 1.7 + 0.6) * 0.5 + 0.5) * 26),
+  z: CZ + Math.sin(step * 2.1 + 1) * (W / 2 - 8)
+});
+const padOff = s => ({ x: s === 1 ? 7 : -7, z: s === 1 ? -5 : 5 });    // 球拍相對於角色的位置
+const netYaw = s => spotOf(s).yaw;
+
 let cssDone = false;
 function injectCss() {
   if (cssDone) return; cssDone = true;
   const s = document.createElement("style"); s.id = "pkCss";
-  s.textContent = `.pk-hud{position:absolute;left:6px;right:6px;bottom:50px;z-index:4;display:flex;flex-direction:column;gap:6px;pointer-events:none}
+  s.textContent = `.pk-hud{position:absolute;inset:0;z-index:4;pointer-events:none}
 .pk-hud>*{pointer-events:auto}
-.pk-score{align-self:center;display:flex;gap:10px;align-items:center;background:#101827ee;color:#fff;border:1px solid #ffffff2a;border-radius:20px;padding:6px 14px;font-size:13px;font-weight:800}
-.pk-score b{font-size:20px;color:#ffd24a;min-width:22px;text-align:center}.pk-score i{font-style:normal;opacity:.6}
-.pk-info{align-self:center;background:#000a;color:#fff;border-radius:14px;padding:5px 12px;font-size:12px;font-weight:700;text-align:center;max-width:100%}
-.pk-bar{position:relative;height:20px;background:#101827ee;border-radius:12px;overflow:hidden;border:1px solid #ffffff2a}
+.pk-score{position:absolute;top:100px;right:6px;display:flex;gap:5px;align-items:center;background:#101827cc;color:#fff;border:1px solid #ffffff2a;border-radius:12px;padding:3px 8px;font-size:10px;font-weight:800}
+.pk-score b{font-size:15px;color:#ffd24a;min-width:14px;text-align:center}.pk-score i{font-style:normal;opacity:.6}
+.pk-score span{max-width:46px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pk-info{position:absolute;top:128px;right:6px;max-width:58%;background:#000a;color:#fff;border-radius:10px;padding:3px 8px;font-size:10px;font-weight:700;text-align:right;pointer-events:none}
+.pk-side{position:absolute;top:154px;right:6px;display:flex;flex-direction:column;gap:4px;align-items:flex-end}
+.pk-sec,.pk-leave{height:28px;padding:0 10px;border-radius:10px;border:1px solid #ffffff44;background:#101827dd;color:#fff;font-weight:800;font-size:11px}
+.pk-bar{position:absolute;left:12px;right:86px;bottom:60px;height:12px;background:#101827cc;border-radius:8px;overflow:hidden;border:1px solid #ffffff2a}
 .pk-zone{position:absolute;top:0;bottom:0;background:#7be37b;opacity:.85}
-.pk-dot{position:absolute;top:3px;width:14px;height:14px;margin-left:-7px;border-radius:50%;background:#ffe03a;box-shadow:0 0 6px #000a}
-.pk-row{display:flex;gap:8px}
-.pk-btn{flex:1;height:58px;font-size:20px;font-weight:900;border:0;border-radius:16px;background:linear-gradient(135deg,#ffe03a,#f0a800);color:#3a2600;box-shadow:0 6px 16px #0007;touch-action:manipulation}
+.pk-dot{position:absolute;top:1px;width:10px;height:10px;margin-left:-5px;border-radius:50%;background:#ffe03a;box-shadow:0 0 5px #000a}
+.pk-btn{position:absolute;right:10px;bottom:56px;width:64px;height:64px;border-radius:50%;font-size:12px;font-weight:900;line-height:1.2;border:0;background:linear-gradient(135deg,#ffe03a,#f0a800);color:#3a2600;box-shadow:0 4px 12px #0007;touch-action:manipulation;padding:0}
 .pk-btn:disabled{opacity:.45}
-.pk-hud.pk-spec{bottom:104px}
-.pk-sec,.pk-leave{height:58px;padding:0 14px;border-radius:16px;border:1px solid #ffffff44;background:#101827ee;color:#fff;font-weight:800;font-size:13px}
-.pk-pop{position:absolute;left:50%;bottom:100%;transform:translate(-50%,0);font-size:26px;font-weight:900;color:#fff;text-shadow:0 2px 0 #000a,0 0 12px #000;opacity:0;pointer-events:none;white-space:nowrap}
+.pk-pop{position:absolute;left:50%;top:34%;transform:translate(-50%,0);font-size:24px;font-weight:900;color:#fff;text-shadow:0 2px 0 #000a,0 0 12px #000;opacity:0;pointer-events:none!important;white-space:nowrap}
 .pk-pop.show{animation:pkpop .9s ease-out forwards}
 @keyframes pkpop{0%{opacity:0;transform:translate(-50%,10px) scale(.7)}15%{opacity:1;transform:translate(-50%,0) scale(1.15)}100%{opacity:0;transform:translate(-50%,-40px) scale(1)}}`;
   document.head.appendChild(s);
@@ -74,11 +85,12 @@ const mkPaddle = col => { const b = new Bld(); b.ell(col, 0.5, 4.6, 3.8, 0, 7.4,
 export function createCourt(ctx) {
   injectCss();
   const pk = ctx.pickle || null, cg = new THREE.Group(); ctx.root.add(cg);
-  const solids = ctx.solids, { solid, glass } = courtMeshes(solids); solid.castShadow = true; cg.add(solid); glass.castShadow = false; cg.add(glass); glass.material = glass.material;
+  const solids = ctx.solids, { solid, glass } = courtMeshes(solids); solid.castShadow = true; cg.add(solid); glass.castShadow = false; cg.add(glass);
   // 配件
   const ball = new THREE.Mesh(new THREE.SphereGeometry(1.9, 12, 8), new THREE.MeshLambertMaterial({ color: "#ffe03a" })); ball.castShadow = true; ball.visible = false; cg.add(ball);
   const paddles = [null, mkPaddle("#e0452e"), mkPaddle("#2f7fd0")]; paddles[1].visible = paddles[2].visible = false; cg.add(paddles[1], paddles[2]);
-  const npc = buildCat(NPC_LOOK); npc.root.scale.setScalar(0.55); { const sp = spotOf(2); npc.root.position.set(sp.x, 0, sp.y); npc.root.rotation.y = sp.yaw; } npc.root.visible = false; cg.add(npc.root);
+  const ring = new THREE.Mesh(new THREE.RingGeometry(2.4, 3.4, 24), new THREE.MeshBasicMaterial({ color: "#ffffff", transparent: true, opacity: 0.8, side: THREE.DoubleSide })); ring.rotation.x = -Math.PI / 2; ring.visible = false; cg.add(ring);   // 落點標記
+  const npc = buildCat(NPC_LOOK); npc.root.scale.setScalar(0.55); npc.root.visible = false; cg.add(npc.root);
   // 場邊計分板（會一直顯示目前的比賽）
   const sc = document.createElement("canvas"); sc.width = 256; sc.height = 80; const sx = sc.getContext("2d"), stx = new THREE.CanvasTexture(sc); stx.colorSpace = THREE.SRGBColorSpace;
   const board = new THREE.Mesh(new THREE.PlaneGeometry(64, 20), new THREE.MeshBasicMaterial({ map: stx, side: THREE.DoubleSide })); board.position.set(CX, 27, FZ0 - 1); cg.add(board);
@@ -87,9 +99,9 @@ export function createCourt(ctx) {
   const ob = { court: 1, sx: EXIT.x, sy: SIGN.z - 12, fx: SIGN.x, fz: SIGN.z, h: 32, r: 24 };
   ctx.proxy(ob, 34, 30, 14, SIGN.x, 15, SIGN.z); ctx.addMarker(ob, 36); ctx.label("🏓 匹克球場", CX, 36, CZ);
 
-  /* 比賽介面 */
+  /* 比賽介面：比分在右上角、小圓鈕在右下角，球場中央完全不擋 */
   const hud = document.createElement("div"); hud.className = "pk-hud hidden";
-  hud.innerHTML = `<div class="pk-score"><span class="pa"></span><b class="sa">0</b><i>:</i><b class="sb">0</b><span class="pb"></span></div><div class="pk-info"></div><div class="pk-bar hidden"><div class="pk-zone"></div><div class="pk-dot"></div></div><div class="pk-row"><button type="button" class="pk-btn"></button><button type="button" class="pk-sec hidden"></button><button type="button" class="pk-leave">離開</button></div><div class="pk-pop"></div>`;
+  hud.innerHTML = `<div class="pk-score"><span class="pa"></span><b class="sa">0</b><i>:</i><b class="sb">0</b><span class="pb"></span></div><div class="pk-info"></div><div class="pk-side"><button type="button" class="pk-sec hidden"></button><button type="button" class="pk-leave">離開</button></div><div class="pk-bar hidden"><div class="pk-zone"></div><div class="pk-dot"></div></div><button type="button" class="pk-btn"></button><div class="pk-pop"></div>`;
   ctx.uiRoot.appendChild(hud);
   const q = s => hud.querySelector(s), E = { pa: q(".pa"), pb: q(".pb"), sa: q(".sa"), sb: q(".sb"), info: q(".pk-info"), bar: q(".pk-bar"), zone: q(".pk-zone"), dot: q(".pk-dot"), btn: q(".pk-btn"), sec: q(".pk-sec"), leave: q(".pk-leave"), pop: q(".pk-pop") };
   const setT = (el, t) => { if (el._t !== t) { el._t = t; el.textContent = t; } }, setV = (el, show) => { if (el._v !== show) { el._v = show; el.classList.toggle("hidden", !show); } };
@@ -104,34 +116,96 @@ export function createCourt(ctx) {
   E.sec.addEventListener("click", () => secFn && secFn());
   E.leave.addEventListener("click", () => { pk && pk.leave(); });
 
-  let locked = false, wasMe = 0, tries = 0, lastWalk = 0, lastStep = -1, prevS = null, swing = [0, 0, 0], hop = 0, scT = 0;
-  const bounce = (a, b, u, v) => { /* 球的位置：起點→終點的拋物線 */
-    const za = CZ + Math.sin(v.step * 1.3) * 9, zb = CZ + Math.sin(v.step * 2.1 + 1) * 9, uu = Math.min(u, 1);
-    const x = a.x + (b.x - a.x) * u, z = za + (zb - za) * u, arc = 21 - v.q * 8;
+  /* 跑位用的狀態：P[s]＝第 s 側角色目前（平滑後）的位置 */
+  const P = [null, ready(1), ready(2)];
+  const ghosts = [null, null, null], held = new Set();      // 連線對手／觀戰時，由球場自己畫的貓咪
+  let locked = false, wasMe = 0, tries = 0, lastWalk = 0, lastStep = -1, prevS = null, swing = [0, 0, 0], hop = 0, scT = 0, prevNow = 0, flyA = { x: CX, z: CZ }, lastTs = -1;
+  const stepTo = (c, g, dt) => { const dx = g.x - c.x, dz = g.z - c.z, d = Math.hypot(dx, dz), st = RUN * dt; if (d <= st) { c.x = g.x; c.z = g.z; return { mv: d > 0.5, yaw: null }; } c.x += dx / d * st; c.z += dz / d * st; return { mv: true, yaw: d > 10 ? Math.atan2(dx, dz) : null }; };
+  // 這一刻第 s 側應該站的位置
+  const target = (s, v) => {
+    if (!v) return ready(s);
+    if (v.ph === "fly") {
+      const recv = v.ht === 1 ? 2 : 1;
+      if (s === recv) return land(s, v.step);
+      const lp = v.rl > 1 ? land(s, v.step - 1) : ready(s);      // 剛打完球：往準備位置回收一半
+      return { x: ready(s).x, z: CZ + (lp.z - CZ) * 0.35 };
+    }
+    return ready(s);
+  };
+  const killGhost = s => { const g = ghosts[s]; if (g) { cg.remove(g.rig.root); free(g.rig); ghosts[s] = null; } };
+  function ghostUpdate(s, uid, mv, yawT, t) {
+    const p = ctx.peer ? ctx.peer(uid) : null; if (!p) { killGhost(s); return; }
+    let g = ghosts[s];
+    if (!g || g.key !== p.key) { killGhost(s); const rig = buildCat(p.look); rig.root.scale.setScalar(0.55); cg.add(rig.root); g = ghosts[s] = { rig, key: p.key, yaw: yawT }; }
+    let dy = yawT - g.yaw; while (dy > Math.PI) dy -= 2 * Math.PI; while (dy < -Math.PI) dy += 2 * Math.PI; g.yaw += dy * 0.25;
+    g.rig.update(t, mv, false); g.rig.root.position.set(P[s].x, 0, P[s].z); g.rig.root.rotation.y = g.yaw; held.add(uid);
+  }
+  // 球的位置：從打球人的球拍 → 接球人的球拍，拋物線
+  const bounce = (a, b, u, v) => {
+    const uu = Math.min(u, 1), arc = 21 - v.q * 8, x = a.x + (b.x - a.x) * u, z = a.z + (b.z - a.z) * u;
     let y = 8 + (4 - 8) * uu + Math.sin(Math.PI * uu) * arc; if (u > 1) y = Math.max(1.9, 4 - (u - 1) * 40);
     return [x, y, z];
   };
 
   function update(t, now) {
+    const dt = prevNow ? clamp((now - prevNow) / 1000, 0, 0.06) : 0.016; prevNow = now;
     const v = pk ? pk.view() : null, me = v ? v.me : 0, pp = ctx.getPos();
-    // 自己的角色：走到自己那一側站定；比賽結束後走出球場
+    held.clear();
+    // 自己的角色：先走到自己那一側；站定後交給下面的跑位
     if (me) {
-      const sp = spotOf(me), d = Math.hypot(pp.x - sp.x, pp.y - sp.y);
-      if (d > 7 && !locked) { if (now - lastWalk > 1800) { if (++tries > 3) { ctx.lock(sp.x, sp.y, sp.yaw); locked = true; ctx.report(); } else { ctx.walkTo(sp.x, sp.y); lastWalk = now; } } }
-      else if (!locked || d > 1) { ctx.lock(sp.x, sp.y, sp.yaw); locked = true; ctx.report(); }
+      if (!locked) {
+        const sp = spotOf(me), d = Math.hypot(pp.x - sp.x, pp.y - sp.y);
+        if (d > 7) {
+          if (now - lastWalk > 1800) { if (++tries > 3) { P[me] = ready(me); ctx.lock(sp.x, sp.y, sp.yaw, false); locked = true; ctx.report(); } else { ctx.walkTo(sp.x, sp.y); lastWalk = now; } }
+        } else { P[me] = { x: pp.x, z: pp.y }; ctx.lock(sp.x, sp.y, sp.yaw, false); P[me] = ready(me); locked = true; ctx.report(); }
+      }
     } else if (wasMe) { locked = false; tries = 0; ctx.walkTo(EXIT.x, EXIT.y); }
     wasMe = me;
-    // 3D：球、球拍、NPC
-    npc.root.visible = !!(v && v.npc); if (npc.root.visible) { npc.update(t, false, false); npc.root.position.y = Math.max(0, Math.sin(clamp(1 - (now - hop) / 260, 0, 1) * Math.PI)) * 3; }
+
+    // 所有人的位置
+    const mvs = [false, false, false];
+    if (!v) { P[1] = ready(1); P[2] = ready(2); killGhost(1); killGhost(2); }
+    else {
+      for (const s of [1, 2]) {
+        const tg = target(s, v);
+        if (s === me) {
+          if (!locked) continue;
+          const r = stepTo(P[s], tg, dt); mvs[s] = r.mv;
+          ctx.lock(P[s].x, P[s].z, r.yaw != null ? r.yaw : netYaw(s), r.mv);
+          killGhost(s === 1 ? 2 : 1) && 0;
+          continue;
+        }
+        const r = stepTo(P[s], tg, dt); mvs[s] = r.mv;
+        const uid = s === 1 ? v.a.uid : v.b.uid;
+        if (v.npc && s === 2) killGhost(2);
+        else if (uid) ghostUpdate(s, uid, r.mv, r.yaw != null ? r.yaw : netYaw(s), t);
+        else killGhost(s);
+      }
+    }
+    // NPC
+    npc.root.visible = !!(v && v.npc);
+    if (npc.root.visible) { npc.update(t, mvs[2], false); npc.root.position.set(P[2].x, Math.max(0, Math.sin(clamp(1 - (now - hop) / 260, 0, 1) * Math.PI)) * 3, P[2].z); npc.root.rotation.y = netYaw(2); }
+
+    // 球、球拍、落點標記
     if (v) {
-      if (v.step !== lastStep) { lastStep = v.step; if (v.ph === "fly") { swing[v.ht] = now; if (v.npc && v.ht === 2) hop = now; if (v.me && v.ht === v.me && v.ph === "fly" && v.rl > 0) pop(v.q >= 0.8 ? "完美！" : v.q >= 0.5 ? "好球" : "勉強", v.q >= 0.8 ? "#ffe03a" : "#fff"); } }
-      const sa = spotOf(1), sb = spotOf(2);
-      for (const s of [1, 2]) { const sp = s === 1 ? sa : sb, k = clamp(1 - (now - swing[s]) / 260, 0, 1); paddles[s].visible = true; paddles[s].position.set(sp.x + (s === 1 ? 7 : -7), 0, sp.y - 5 * (s === 1 ? 1 : -1)); paddles[s].rotation.y = (s === 1 ? -1 : 1) * k * 1.1; paddles[s].rotation.z = (s === 1 ? -1 : 1) * k * 0.35; }
-      ball.visible = true;
-      if (v.ph === "fly") { const a = spotOf(v.ht), b = spotOf(v.ht === 1 ? 2 : 1), u = clamp((now - v.flyStart) / v.dur, 0, 1.2), p = bounce(a, b, u, v); ball.position.set(p[0], p[1], p[2]); }
-      else if (v.ph === "serve" || v.ph === "wait") { const s = spotOf(v.ph === "wait" ? 1 : v.sv); ball.position.set(s.x + (s.x < CX ? 8 : -8), 9, s.y - 4); }
+      if (v.step !== lastStep) {
+        lastStep = v.step;
+        if (v.ph === "fly") {
+          swing[v.ht] = now; if (v.npc && v.ht === 2) hop = now;
+          flyA = { x: P[v.ht].x + padOff(v.ht).x, z: P[v.ht].z + padOff(v.ht).z };     // 這一球的起點：打球人當下的球拍位置
+          if (v.me && v.ht === v.me && v.rl > 0) pop(v.q >= 0.8 ? "完美！" : v.q >= 0.5 ? "好球" : "勉強", v.q >= 0.8 ? "#ffe03a" : "#fff");
+        }
+      }
+      for (const s of [1, 2]) { const k = clamp(1 - (now - swing[s]) / 260, 0, 1), o2 = padOff(s); paddles[s].visible = true; paddles[s].position.set(P[s].x + o2.x, 0, P[s].z + o2.z); paddles[s].rotation.y = (s === 1 ? -1 : 1) * k * 1.1; paddles[s].rotation.z = (s === 1 ? -1 : 1) * k * 0.35; }
+      ball.visible = true; ring.visible = false;
+      if (v.ph === "fly") {
+        const recv = v.ht === 1 ? 2 : 1, lp = land(recv, v.step), o2 = padOff(recv), b = { x: lp.x + o2.x, z: lp.z + o2.z }, u = clamp((now - v.flyStart) / v.dur, 0, 1.2), p = bounce(flyA, b, u, v);
+        ball.position.set(p[0], p[1], p[2]);
+        if (u < 1) { ring.visible = true; ring.position.set(lp.x, 0.6, lp.z); ring.material.color.set(recv === v.me ? "#ffe03a" : "#ffffff"); const pulse = 1 + 0.25 * Math.sin(now / 90); ring.scale.setScalar(pulse); }
+      }
+      else if (v.ph === "serve" || v.ph === "wait") { const s = v.ph === "wait" ? 1 : v.sv; ball.position.set(P[s].x + (s === 1 ? 8 : -8), 9, P[s].z - 4); }
       else ball.position.set(CX, 2, CZ);
-    } else { ball.visible = false; paddles[1].visible = paddles[2].visible = false; }
+    } else { ball.visible = false; ring.visible = false; paddles[1].visible = paddles[2].visible = false; lastStep = -1; }
     // 計分變化提示
     if (v && v.ph !== "wait") { const cur = [v.a.score, v.b.score]; if (prevS && (cur[0] !== prevS[0] || cur[1] !== prevS[1])) { const sc1 = cur[0] > prevS[0] ? 1 : 2; if (v.me) { pop(sc1 === v.me ? "得分！" : "失分", sc1 === v.me ? "#7be37b" : "#ff9a8a"); } else ctx.note((sc1 === 1 ? v.a.name : v.b.name) + " 得分"); } prevS = cur; } else prevS = null;
     // 場邊計分板
@@ -147,21 +221,20 @@ export function createCourt(ctx) {
     const near = !me && v && Math.hypot(pp.x - CX, pp.y - CZ) < 170;
     setV(hud, !!(v && (me || near)));
     if (!v || !(me || near)) return;
-     hud.classList.toggle("pk-spec", !me);
     setT(E.pa, (v.sv === 1 && v.ph !== "end" ? "● " : "") + (v.a.name || "")); setT(E.pb, (v.b.name || "等待中") + (v.sv === 2 && v.ph !== "end" ? " ●" : ""));
     setT(E.sa, String(v.a.score)); setT(E.sb, String(v.b.score));
     let info = "", btn = "", btnOn = false, sec = "", bar = false;
     if (!me) info = v.ph === "wait" ? `${v.a.name} 在等對手` : "觀戰中";
-    else if (v.ph === "wait") { info = "🏓 等待對手加入…（也可以改與 NPC 對打）"; sec = "🤖 改打 NPC"; secFn = async () => { await pk.leave(); pk.startNpc(); }; }
-    else if (v.ph === "serve") { const mine = v.sv === v.me; info = mine ? "輪到你發球" : "對手準備發球…"; btn = mine ? "🏓 發球" : "對手發球中"; btnOn = mine; }
+    else if (v.ph === "wait") { info = "等待對手加入…"; sec = "🤖 改打 NPC"; secFn = async () => { await pk.leave(); pk.startNpc(); }; }
+    else if (v.ph === "serve") { const mine = v.sv === v.me; info = mine ? "輪到你發球" : "對手準備發球…"; btn = mine ? "🏓\n發球" : "對手\n發球"; btnOn = mine; }
     else if (v.ph === "fly") {
-      const recv = v.ht === 1 ? 2 : 1, mine = recv === v.me; info = (mine ? "球來了！在綠色亮區按「回擊」" : "等對手回擊…") + (v.rl > 1 ? `　連續回擊 ${v.rl}` : ""); btn = mine ? "🏓 回擊！" : "等待中"; btnOn = mine; bar = mine;
+      const recv = v.ht === 1 ? 2 : 1, mine = recv === v.me; info = (mine ? "黃圈＝落點，亮區按回擊" : "等對手回擊…") + (v.rl > 1 ? `　連擊 ${v.rl}` : ""); btn = mine ? "🏓\n回擊" : "等待"; btnOn = mine; bar = mine;
       if (mine) { const span = v.dur + 2 * v.W; E.zone.style.left = ((v.dur - v.W) / span * 100) + "%"; E.zone.style.width = (2 * v.W / span * 100) + "%"; E.dot.style.left = (clamp((now - v.flyStart) / span, 0, 1) * 100) + "%"; }
     } else if (v.ph === "end") {
       info = v.ab ? "對手已離開，比賽中止" : v.w === v.me ? `🏆 你贏了！${v.reward ? " +" + v.reward + " coin" : "（今日獎勵已達上限）"}` : "這場輸了，再接再厲！";
       sec = "再來一場"; secFn = async () => { const was = v.npc; await pk.leave(); was ? pk.startNpc() : pk.start(); };
     }
-    setT(E.info, info); setV(E.bar, bar); setV(E.btn, !!btn); if (btn) { setT(E.btn, btn); E.btn.disabled = !btnOn; }
+    setT(E.info, info); setV(E.bar, bar); setV(E.btn, !!btn); if (btn) { setT(E.btn, btn); E.btn.style.whiteSpace = "pre-line"; E.btn.disabled = !btnOn; }
     setV(E.sec, !!sec); if (sec) setT(E.sec, sec); setV(E.leave, !!me);
   }
 
@@ -169,6 +242,7 @@ export function createCourt(ctx) {
     ob, update,
     playing: () => !!(pk && pk.view() && pk.view().me),
     side: () => (pk && pk.view() ? pk.view().me : 0),
+    holds: uid => held.has(uid),                       // 這位玩家正由球場自己畫（town 不要重複畫他的貓咪）
     press, camFocus: () => (pk && pk.view() && pk.view().me ? { x: CX, z: CZ } : null),
     info(b) {
       const v = pk ? pk.view() : null; if (v && v.me) return null;
@@ -178,7 +252,7 @@ export function createCourt(ctx) {
       if (st.kind === "wait") return { name: `🏓 ${st.n1} 正在等對手`, acts: [{ label: "加入對戰", fn: () => pk.start() }] };
       return { name: "🏓 匹克球・15 分制", acts: [{ label: "找學員對戰", fn: () => pk.start() }, { label: "🤖 與 NPC 對打", fn: () => pk.startNpc() }] };
     },
-    destroy() { hud.remove(); ctx.root.remove(cg); cg.traverse(x => { x.geometry?.dispose?.(); if (x.material && x.material.map) { x.material.map.dispose(); } }); free(npc); },
+    destroy() { hud.remove(); killGhost(1); killGhost(2); ctx.root.remove(cg); cg.traverse(x => { x.geometry?.dispose?.(); if (x.material && x.material.map) { x.material.map.dispose(); } }); free(npc); },
   };
   function free(n) { n.root.traverse(x => x.geometry?.dispose?.()); }
 }

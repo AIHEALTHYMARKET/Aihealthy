@@ -16,6 +16,7 @@ import { Bld, MAT, MATG, buildCat, MODEL, ROOF, HW, HH, GY, buildMap, plantMesh,
 import { createCourt } from "./court.js";
 import { createFruity } from "./fruity.js";
 import { createNpc, NPC_STAND } from "./npc.js";
+import { createWeatherFx } from "./weather.js";
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const r1 = v => Math.round(v * 10) / 10;
@@ -133,12 +134,14 @@ export function createTown(o) {
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2)); renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   o.tagsEl.innerHTML = "";
   const ac = new AbortController(), sig = { signal: ac.signal };
-  const scene = new THREE.Scene(); scene.background = new THREE.Color("#a8dcff"); scene.fog = new THREE.Fog("#a8dcff", 380, 1100);
+  const SKYC = new THREE.Color("#a8dcff"), FOGO = new THREE.Fog("#a8dcff", 380, 1100);
+  const scene = new THREE.Scene(); scene.background = SKYC; scene.fog = FOGO;
   const cam = new THREE.PerspectiveCamera(35, 0.6, 3, 3200);
-  scene.add(new THREE.HemisphereLight("#d8efff", "#7bbf62", 1.05));
+  const hemi = new THREE.HemisphereLight("#d8efff", "#7bbf62", 1.05); scene.add(hemi);
   const sun = new THREE.DirectionalLight("#fff1d6", 1.35); sun.castShadow = true; sun.shadow.mapSize.set(1536, 1536);
   Object.assign(sun.shadow.camera, { left: -170, right: 170, top: 170, bottom: -170, near: 10, far: 800 }); sun.shadow.camera.updateProjectionMatrix(); sun.shadow.bias = -0.0005; sun.shadow.normalBias = 0.5;
   scene.add(sun, sun.target);
+  const wxFx = createWeatherFx({ scene, sun, hemi, sky: SKYC, fog: FOGO });   // 即時天氣：峇株巴轄
   const markGeo = new THREE.ConeGeometry(2.6, 6, 8).rotateX(Math.PI), markMat = new THREE.MeshBasicMaterial({ color: "#ffd24a" }), markMat2 = new THREE.MeshBasicMaterial({ color: "#cfe3ff" });
   const proxyMat = new THREE.MeshBasicMaterial({ color: "#000" });
   const ray = new THREE.Raycaster(), ndc = new THREE.Vector2(), gPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), hitV = new THREE.Vector3(), v3 = new THREE.Vector3();
@@ -793,6 +796,7 @@ export function createTown(o) {
     for (const l of houseLabels) place(l.el, l.x, l.y, l.z, Math.hypot(pos.x - l.x, pos.y - l.z) < 380);
     if (myEl) place(myEl, pos.x, (drv ? 24 : 21) + ev, pos.y);
     if (compass) compass.firstElementChild.style.transform = `rotate(${ang}rad)`;
+    wxFx.update(dt, cam, false);
     renderer.render(scene, cam);
   }
 
@@ -860,7 +864,7 @@ export function createTown(o) {
     stop() { cancelAnimationFrame(raf); raf = 0; },
     beat() { report(); },
     destroy() {
-      cancelAnimationFrame(raf); raf = 0; ac.abort();
+      cancelAnimationFrame(raf); raf = 0; ac.abort(); wxFx.destroy();
       if (court) { court.destroy(); court = null; } if (courtG) scene.remove(courtG); o.pickle?.destroy?.();
       if (fruity) { fruity.destroy(); fruity = null; } if (fruG) scene.remove(fruG);
       if (npc) { npc.destroy(); npc = null; } if (npcG) scene.remove(npcG);

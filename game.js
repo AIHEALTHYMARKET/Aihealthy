@@ -2,6 +2,7 @@ import { createPickle } from "./pickle.js";
 import { doc, getDoc, setDoc, addDoc, updateDoc, deleteDoc, collection, getDocs, query, where, serverTimestamp, increment, onSnapshot,writeBatch } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
 import { createWorld, drawChar, drawPlant, drawCarPreview, PLANTS, PLANT_BY, SLOTS, PLOT_COUNT, CARS, CAR_BY } from "./world.js";
 import { createTown } from "./town.js";
+import { weatherLabel } from "./weather.js";
 
 /* ═════════ 設定（可自行調整）═════════ */
 // 安麗獎銜：順序即等級（0＝尚未取得獎銜）。請依實際制度增減。
@@ -283,6 +284,7 @@ const curWater = () => state ? Math.min(WATER_MAX, (state.water ?? WATER_MAX) + 
 const fmtWait = ms => { const m = Math.max(1, Math.ceil(ms / 60000)); return m >= 60 ? `${Math.floor(m / 60)} 小時 ${m % 60} 分` : `${m} 分鐘`; };
 const gardenSnapshot = () => ({ plots: Array.from({ length: 18 }, (_, i) => state?.garden[i] || null), water: curWater() });
 function paintWater() {
+  const wxEl = $("gWx"); if (wxEl) { const t = weatherLabel(); if (wxEl.textContent !== t) wxEl.textContent = t; }
   const el = $("gWater"); if (!el || !state) return;
   const cur = curWater(), full = cur >= WATER_MAX - 0.001;
   el.textContent = `💧 ${Math.floor(cur)}/${WATER_MAX}${full ? "" : "・滿桶約 " + fmtWait((WATER_MAX - cur) * DROP_MS)}`;
@@ -342,7 +344,7 @@ function ensureStage() {
   st.innerHTML = `<div class="g-view" id="gView">
 <canvas id="gCanvas" width="432" height="720"></canvas>
 <div id="gTags" class="g-tags"></div>
-<div class="g-hud"><span class="coin-pill"><i class="coin-dot"></i><b id="gCoins">0</b></span><span class="rank-pill" id="gRank">—</span><span class="streak-pill" id="gStreak"></span><div id="gWhere" class="g-where"></div><div id="gWater" class="g-water"></div></div>
+<div class="g-hud"><span class="coin-pill"><i class="coin-dot"></i><b id="gCoins">0</b></span><span class="rank-pill" id="gRank">—</span><span class="streak-pill" id="gStreak"></span><div id="gWhere" class="g-where"></div><div id="gWx" class="g-water"></div><div id="gWater" class="g-water"></div></div>
 <div class="g-rot"><button type="button" data-rot="-1" aria-label="向左轉">⟲</button><button type="button" id="gCompass" aria-label="回到預設視角"><i>▲</i></button><button type="button" data-rot="1" aria-label="向右轉">⟳</button></div>
 <button type="button" class="g-menubtn" id="gMenuBtn">☰ 選單</button>
 <div id="gPrompt" class="g-prompt hidden"></div>

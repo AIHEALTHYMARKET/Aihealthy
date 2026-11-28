@@ -5,6 +5,7 @@
    ・操作：點地面走路／開車；單指拖曳＝旋轉與俯仰；雙指或滾輪＝縮放。 */
 import * as THREE from "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js";
 import { shade, vivid, BREEDS } from "./cat.js";
+import { createWeatherFx } from "./weather.js";
 
 export const WW = 640, WH = 760, GY = 200;      // GY：花園整體往南移的距離
 const R_BODY = 5, DOOR_X = 320, HY = 160;
@@ -598,10 +599,11 @@ export function createWorld(o) {
   const SKY = new THREE.Color("#a8dcff"), FOG = new THREE.Fog("#a8dcff", 460, 1100), INT_BG = new THREE.Color("#1d2536");
   const scene = new THREE.Scene(); scene.background = SKY; scene.fog = FOG;
   const cam = new THREE.PerspectiveCamera(35, 0.6, 4, 2600);
-  scene.add(new THREE.HemisphereLight("#d8efff", "#7bbf62", 1.05));
+  const hemi = new THREE.HemisphereLight("#d8efff", "#7bbf62", 1.05); scene.add(hemi);
   const sun = new THREE.DirectionalLight("#fff1d6", 1.35); sun.castShadow = true; sun.shadow.mapSize.set(1536, 1536);
   Object.assign(sun.shadow.camera, { left: -130, right: 130, top: 130, bottom: -130, near: 10, far: 700 }); sun.shadow.camera.updateProjectionMatrix(); sun.shadow.bias = -0.0005; sun.shadow.normalBias = 0.5;
   scene.add(sun, sun.target);
+  const wxFx = createWeatherFx({ scene, sun, hemi, sky: SKY, fog: FOG });   // 即時天氣：峇株巴轄
   const farGround = new THREE.Mesh(new THREE.PlaneGeometry(6000, 6000), new THREE.MeshLambertMaterial({ color: "#5cb85a" })); farGround.rotation.x = -Math.PI / 2; farGround.position.set(WW / 2, -0.6, WH / 2); farGround.receiveShadow = true; scene.add(farGround);
   const markGeo = new THREE.ConeGeometry(2.8, 6, 8).rotateX(Math.PI), markMat = new THREE.MeshBasicMaterial({ color: "#ffd24a" });
   const proxyMat = new THREE.MeshBasicMaterial({ color: "#000" });
@@ -961,6 +963,7 @@ export function createWorld(o) {
       el.style.display = vis ? "" : "none"; if (!vis) continue; el.style.left = ((pv3.x * 0.5 + 0.5) * 100) + "%"; el.style.top = ((-pv3.y * 0.5 + 0.5) * 100) + "%";
     }
     if (compass) compass.firstElementChild.style.transform = `rotate(${ang}rad)`;
+    wxFx.update(dt, cam, !!placeApplied);
     renderer.render(scene, cam);
   }
 
@@ -968,7 +971,7 @@ export function createWorld(o) {
   return {
     start() { if (!raf) { last = 0; raf = requestAnimationFrame(frame); } },
     stop() { cancelAnimationFrame(raf); raf = 0; },
-    destroy() { cancelAnimationFrame(raf); raf = 0; clearTimeout(transT); ac.abort(); if (worldG) dispose(worldG); renderer.dispose(); },
+    destroy() { cancelAnimationFrame(raf); raf = 0; clearTimeout(transT); ac.abort(); wxFx.destroy(); if (worldG) dispose(worldG); renderer.dispose(); },
     refresh() { rebuild(); assign(); tags(); prompt(); },
     goto(name) {
       if (drv) { if (!drv.exit) { const s = M.carSpots[name]; if (s) drv.target = { x: s.x, y: s.y }; } return; }

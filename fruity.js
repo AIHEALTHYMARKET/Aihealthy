@@ -17,12 +17,162 @@ export const FRUITS = [
   { n: "鳳梨", e: "🍍", r: 58, c: "#f6c445" },
   { n: "西瓜", e: "🍉", r: 70, c: "#3aa655" }
 ];
-const W = 300, H = 460, LINE = 100, DROP_Y = 48, GRAV = 1500, WIN_LV = FRUITS.length - 1;
+const W = 300, H = 460, LINE = 100, GRAV = 1500, WIN_LV = FRUITS.length - 1;
 const PTS = [1, 3, 6, 10, 15, 21, 28, 36];
 const EMOJI_FONT = '"Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif';
 export const HALL = { cx: 610, cz: 75, w: 120, d: 90 };
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const rollLv = () => { const r = Math.random() * 100; return r < 35 ? 0 : r < 65 ? 1 : r < 87 ? 2 : 3; };
+
+/* ───────── 水果形狀與剛體物理 ─────────
+   每種水果由幾個「碰撞圓」組成（單位尺寸），啟動時用取樣算出面積、質心與轉動慣量，
+   再依目標面積縮放：最大的西瓜＝整個框的 4/9 面積，最小的櫻桃等效半徑 22，中間依等比排列。 */
+const BOX_A = W * H, A_MAX = BOX_A * 4 / 9, A_MIN = Math.PI * 22 * 22, QA = Math.pow(A_MAX / A_MIN, 1 / (FRUITS.length - 1));
+const SHAPES = [
+  [[-0.52, 0.3, 0.5], [0.55, 0.42, 0.46]],                                            // 櫻桃（雙顆）
+  [[0, -0.2, 0.75], [0, 0.35, 0.55], [0, 0.8, 0.32]],                                  // 草莓（上寬下尖）
+  [[-0.45, -0.35, 0.47], [0.45, -0.35, 0.47], [0, 0.15, 0.5], [0, 0.72, 0.33]],        // 葡萄串
+  [[0, 0, 1]],                                                                         // 橘子
+  [[-0.33, -0.1, 0.7], [0.33, -0.1, 0.7], [0, 0.22, 0.75]],                            // 蘋果
+  [[-0.12, 0.05, 0.92], [0.12, 0.05, 0.92]],                                           // 水蜜桃
+  [[0, -0.3, 0.62], [0, 0.2, 0.68], [0, 0.7, 0.6], [0, -0.98, 0.34]],                  // 鳳梨（長形）
+  [[-0.105, 0, 1], [0.105, 0, 1]]                                                      // 西瓜（橢圓）
+];
+const SH = SHAPES.map((cl, i) => {
+  let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+  cl.forEach(([x, y, r]) => { x0 = Math.min(x0, x - r); y0 = Math.min(y0, y - r); x1 = Math.max(x1, x + r); y1 = Math.max(y1, y + r); });
+  const st = 0.02, cell = st * st, pts = []; let A = 0, Sx = 0, Sy = 0;
+  for (let y = y0 + st / 2; y < y1; y += st) for (let x = x0 + st / 2; x < x1; x += st) {
+    if (cl.some(([cx, cy, r]) => (x - cx) * (x - cx) + (y - cy) * (y - cy) < r * r)) { A += cell; Sx += x * cell; Sy += y * cell; pts.push(x, y); }
+  }
+  const cx = Sx / A, cy = Sy / A; let I = 0;
+  for (let k = 0; k < pts.length; k += 2) I += cell * ((pts[k] - cx) * (pts[k] - cx) + (pts[k + 1] - cy) * (pts[k + 1] - cy));
+  const tgt = A_MAX * Math.pow(QA, i - (FRUITS.length - 1)), k = Math.sqrt(tgt / A);
+  const loc = cl.map(([x, y, r]) => [(x - cx) * k, (y - cy) * k, r * k]);
+  return { cl: loc, k, cx, cy, m: tgt, I: I * Math.pow(k, 4), rb: Math.max(...loc.map(([x, y, r]) => Math.hypot(x, y) + r)), eq: Math.sqrt(tgt / Math.PI) };
+});
+FRUITS.forEach((f, i) => { f.r = Math.round(SH[i].eq); });
+
+const worldCl = o => { const c = Math.cos(o.a), s = Math.sin(o.a); o.cs = o.sh.cl.map(q => ({ x: o.x + q[0] * c - q[1] * s, y: o.y + q[0] * s + q[1] * c, r: q[2] })); };
+const mkBody = (l, x, y, now, a = 0) => { const sh = SH[l], o = { l, sh, x, y, a, vx: 0, vy: 0, w: 0, m: sh.m, I: sh.I, born: now, age: 0, dead: false, cs: [] }; worldCl(o); return o; };
+const impulse = (A, B, jx, jy, rax, ray, rbx, rby) => {
+  A.vx -= jx / A.m; A.vy -= jy / A.m; A.w -= (rax * jy - ray * jx) / A.I;
+  if (B) { B.vx += jx / B.m; B.vy += jy / B.m; B.w += (rbx * jy - rby * jx) / B.I; }
+};
+// 接觸：法線 n 由 A 指向 B（B 為 null＝靜止的牆／地板）
+function contact(A, B, px, py, nx, ny, depth, first) {
+  const ia = 1 / A.m, ib = B ? 1 / B.m : 0, is = ia + ib, cor = Math.max(0, depth - 0.3) * 0.7;
+  const rax = px - A.x, ray = py - A.y, rbx = B ? px - B.x : 0, rby = B ? py - B.y : 0;
+  A.x -= nx * cor * ia / is; A.y -= ny * cor * ia / is; if (B) { B.x += nx * cor * ib / is; B.y += ny * cor * ib / is; }
+  const rel = () => [(B ? B.vx - B.w * rby : 0) - (A.vx - A.w * ray), (B ? B.vy + B.w * rbx : 0) - (A.vy + A.w * rax)];
+  let [rvx, rvy] = rel(); const vn = rvx * nx + rvy * ny; if (vn >= 0) return;
+  const cAn = rax * ny - ray * nx, cBn = B ? rbx * ny - rby * nx : 0, kn = ia + ib + cAn * cAn / A.I + (B ? cBn * cBn / B.I : 0);
+  const e = first && vn < -200 ? 0.1 : 0, jn = -(1 + e) * vn / kn;
+  impulse(A, B, nx * jn, ny * jn, rax, ray, rbx, rby);
+  [rvx, rvy] = rel(); const tx = -ny, ty = nx, vt = rvx * tx + rvy * ty;
+  const cAt = rax * ty - ray * tx, cBt = B ? rbx * ty - rby * tx : 0, kt = ia + ib + cAt * cAt / A.I + (B ? cBt * cBt / B.I : 0);
+  const jt = clamp(-vt / kt, -0.5 * jn, 0.5 * jn); impulse(A, B, tx * jt, ty * jt, rax, ray, rbx, rby);
+}
+// 推進物理；同級水果碰到就呼叫 onMerge(a, c) 取得合成後的新水果。回傳新的水果陣列
+function stepBodies(B, dt, onMerge) {
+  const SUB = 4, ITER = 5, h = dt / SUB;
+  for (let s = 0; s < SUB; s++) {
+    for (const o of B) {
+      o.vy += GRAV * h; o.x += o.vx * h; o.y += o.vy * h; o.a += o.w * h; o.vx *= 0.9995; o.vy *= 0.9995; o.w *= 0.998;
+      const sp = Math.hypot(o.vx, o.vy); if (sp > 1100) { o.vx *= 1100 / sp; o.vy *= 1100 / sp; }
+      o.w = clamp(o.w, -18, 18);
+    }
+    const merges = [];
+    for (let it = 0; it < ITER; it++) {
+      const first = it === 0;
+      for (const o of B) {
+        if (o.dead) continue; worldCl(o);
+        for (let i = 0; i < o.sh.cl.length; i++) {
+          let c = o.cs[i];
+          if (c.y + c.r > H) { contact(o, null, c.x, H, 0, 1, c.y + c.r - H, first); worldCl(o); c = o.cs[i]; }
+          if (c.x - c.r < 0) { contact(o, null, 0, c.y, -1, 0, c.r - c.x, first); worldCl(o); c = o.cs[i]; }
+          if (c.x + c.r > W) { contact(o, null, W, c.y, 1, 0, c.x + c.r - W, first); worldCl(o); }
+        }
+      }
+      for (let i = 0; i < B.length; i++) {
+        const a = B[i]; if (a.dead) continue;
+        for (let j = i + 1; j < B.length; j++) {
+          const c = B[j]; if (c.dead || a.dead) continue;
+          if (Math.hypot(c.x - a.x, c.y - a.y) > a.sh.rb + c.sh.rb) continue;
+          let touched = false;
+          for (let p = 0; p < a.cs.length && !a.dead; p++) for (let q = 0; q < c.cs.length; q++) {
+            const ca = a.cs[p], cc = c.cs[q], dx = cc.x - ca.x, dy = cc.y - ca.y, rs = ca.r + cc.r;
+            if (dx * dx + dy * dy >= rs * rs) continue;
+            if (a.l === c.l && a.l < WIN_LV) { a.dead = c.dead = true; merges.push([a, c]); break; }
+            const d = Math.sqrt(dx * dx + dy * dy) || 0.01, nx = dx / d, ny = dy / d;
+            contact(a, c, ca.x + nx * (ca.r - (rs - d) / 2), ca.y + ny * (ca.r - (rs - d) / 2), nx, ny, rs - d, first); touched = true;
+            worldCl(a); worldCl(c);
+          }
+        }
+      }
+    }
+    if (merges.length) { const news = merges.map(([a, c]) => onMerge(a, c)); B = B.filter(o => !o.dead).concat(news); }
+  }
+  return B;
+}
+
+/* ───────── 水果外觀（向量繪製，沒有圓外框；座標為單位尺寸）───────── */
+const circ = (g, x, y, r, f) => { g.beginPath(); g.arc(x, y, r, 0, 6.2832); g.fillStyle = f; g.fill(); };
+const rgrad = (g, x, y, r, c0, c1, c2) => { const gr = g.createRadialGradient(x - r * 0.35, y - r * 0.4, r * 0.08, x, y, r * 1.05); gr.addColorStop(0, c0); gr.addColorStop(0.5, c1); gr.addColorStop(1, c2); return gr; };
+const shine = (g, x, y, r) => { g.beginPath(); g.ellipse(x - r * 0.4, y - r * 0.45, r * 0.22, r * 0.12, -0.7, 0, 6.2832); g.fillStyle = "rgba(255,255,255,.5)"; g.fill(); };
+const leaf = (g, x, y, len, ang, col = "#3fae4a") => { g.save(); g.translate(x, y); g.rotate(ang); g.beginPath(); g.moveTo(0, 0); g.quadraticCurveTo(len * 0.5, -len * 0.3, len, 0); g.quadraticCurveTo(len * 0.5, len * 0.3, 0, 0); g.fillStyle = col; g.fill(); g.restore(); };
+const stemLn = (g, x0, y0, x1, y1, w, c) => { g.beginPath(); g.moveTo(x0, y0); g.lineTo(x1, y1); g.lineWidth = w; g.lineCap = "round"; g.strokeStyle = c; g.stroke(); };
+const DRAW = [
+  g => { // 櫻桃
+    g.lineCap = "round"; g.lineWidth = 0.07; g.strokeStyle = "#4a7a2a"; g.beginPath(); g.moveTo(-0.5, -0.15); g.quadraticCurveTo(-0.2, -0.8, 0.1, -1.05); g.moveTo(0.55, -0.02); g.quadraticCurveTo(0.45, -0.7, 0.1, -1.05); g.stroke();
+    leaf(g, 0.1, -1.05, 0.5, -0.4);
+    for (const [x, y, r] of [[-0.52, 0.3, 0.5], [0.55, 0.42, 0.46]]) { circ(g, x, y, r, rgrad(g, x, y, r, "#ff9aa6", "#e63950", "#9c1230")); shine(g, x, y, r); }
+  },
+  g => { // 草莓
+    const f = g.createLinearGradient(0, -0.9, 0, 1.1); f.addColorStop(0, "#ff6b7f"); f.addColorStop(1, "#d41f3b"); g.fillStyle = f;
+    for (const [x, y, r] of [[0, -0.2, 0.75], [0, 0.35, 0.55], [0, 0.8, 0.32]]) { g.beginPath(); g.arc(x, y, r, 0, 6.2832); g.fill(); }
+    g.beginPath(); g.moveTo(-0.75, -0.2); g.lineTo(0.75, -0.2); g.lineTo(0.55, 0.35); g.lineTo(-0.55, 0.35); g.fill();
+    g.beginPath(); g.moveTo(-0.55, 0.35); g.lineTo(0.55, 0.35); g.lineTo(0.32, 0.8); g.lineTo(-0.32, 0.8); g.fill();
+    g.fillStyle = "#ffe27a"; for (const [x, y] of [[-0.4, -0.35], [0.4, -0.35], [0, -0.1], [-0.25, 0.25], [0.25, 0.25], [0, 0.55], [-0.5, 0], [0.5, 0]]) { g.beginPath(); g.ellipse(x, y, 0.05, 0.08, 0, 0, 6.2832); g.fill(); }
+    leaf(g, 0, -0.85, 0.5, Math.PI - 0.4); leaf(g, 0, -0.85, 0.5, 0.4); leaf(g, 0, -0.85, 0.45, -Math.PI / 2); shine(g, -0.1, -0.3, 0.8);
+  },
+  g => { // 葡萄
+    stemLn(g, 0, -0.85, 0.05, -1.2, 0.08, "#6b4a2a"); leaf(g, 0.03, -1.05, 0.55, -0.5);
+    for (const [x, y, r] of [[0, 0.72, 0.33], [0, 0.15, 0.5], [-0.45, -0.35, 0.47], [0.45, -0.35, 0.47]]) { circ(g, x, y, r, rgrad(g, x, y, r, "#cfa5ff", "#8e44d6", "#4b1a8a")); shine(g, x, y, r); }
+  },
+  g => { // 橘子
+    circ(g, 0, 0, 1, rgrad(g, 0, 0, 1, "#ffcf7a", "#ff9f1c", "#d9690a"));
+    g.fillStyle = "rgba(255,255,255,.16)"; for (const [x, y] of [[-0.4, 0.2], [0.3, -0.3], [0.5, 0.35], [-0.1, 0.6], [-0.55, -0.35], [0.1, 0.05]]) { g.beginPath(); g.arc(x, y, 0.05, 0, 6.2832); g.fill(); }
+    leaf(g, 0.02, -0.96, 0.5, -0.35); circ(g, 0, -0.96, 0.08, "#3a7d2a"); shine(g, 0, 0, 1);
+  },
+  g => { // 蘋果
+    const f = g.createRadialGradient(-0.3, -0.4, 0.1, 0, 0.1, 1.2); f.addColorStop(0, "#ff8c8c"); f.addColorStop(0.5, "#e63946"); f.addColorStop(1, "#9a1424"); g.fillStyle = f;
+    for (const [x, y, r] of [[-0.33, -0.1, 0.7], [0.33, -0.1, 0.7], [0, 0.22, 0.75]]) { g.beginPath(); g.arc(x, y, r, 0, 6.2832); g.fill(); }
+    g.beginPath(); g.ellipse(0, -0.55, 0.22, 0.1, 0, 0, 6.2832); g.fillStyle = "rgba(110,10,20,.5)"; g.fill();
+    stemLn(g, 0, -0.55, 0.06, -0.98, 0.07, "#6b4a2a"); leaf(g, 0.06, -0.85, 0.5, -0.5); shine(g, -0.1, -0.1, 0.9);
+  },
+  g => { // 水蜜桃
+    const f = g.createRadialGradient(-0.35, -0.4, 0.1, 0, 0.05, 1.15); f.addColorStop(0, "#ffe6d6"); f.addColorStop(0.5, "#ffb4a2"); f.addColorStop(1, "#ee7d70"); g.fillStyle = f;
+    g.beginPath(); g.ellipse(0, 0.05, 1.04, 0.93, 0, 0, 6.2832); g.fill();
+    g.beginPath(); g.moveTo(0, -0.85); g.quadraticCurveTo(-0.3, 0.05, 0, 0.9); g.lineWidth = 0.05; g.strokeStyle = "rgba(200,90,80,.45)"; g.stroke();
+    leaf(g, 0.05, -0.85, 0.55, -0.3); shine(g, 0, 0, 1);
+  },
+  g => { // 鳳梨
+    const f = g.createLinearGradient(-0.7, -0.9, 0.7, 1.3); f.addColorStop(0, "#ffd95a"); f.addColorStop(1, "#f09a20");
+    g.save(); g.beginPath(); g.ellipse(0, 0.2, 0.68, 1.12, 0, 0, 6.2832); g.fillStyle = f; g.fill(); g.clip();
+    g.lineWidth = 0.04; g.strokeStyle = "rgba(140,80,10,.45)"; g.beginPath();
+    for (let i = -8; i <= 8; i++) { g.moveTo(-1, 0.2 + i * 0.34 - 1); g.lineTo(1, 0.2 + i * 0.34 + 1); g.moveTo(-1, 0.2 + i * 0.34 + 1); g.lineTo(1, 0.2 + i * 0.34 - 1); }
+    g.stroke(); g.restore();
+    [[-2.3, 0.65, "#2f8f45"], [-0.85, 0.65, "#2f8f45"], [-1.95, 0.8, "#3fae4a"], [-1.2, 0.8, "#3fae4a"], [-1.57, 0.95, "#4fc15a"]].forEach(([a, l, c]) => leaf(g, 0, -0.85, l, a, c));
+    shine(g, 0, 0.2, 1);
+  },
+  g => { // 西瓜（整顆）
+    g.beginPath(); g.ellipse(0, 0, 1.105, 1, 0, 0, 6.2832); const f = g.createRadialGradient(-0.4, -0.45, 0.1, 0, 0, 1.3); f.addColorStop(0, "#5ccf6e"); f.addColorStop(0.55, "#2f9e44"); f.addColorStop(1, "#1b6b30"); g.fillStyle = f; g.fill();
+    g.save(); g.clip(); g.lineCap = "round"; g.lineWidth = 0.13; g.strokeStyle = "rgba(20,90,35,.55)";
+    for (let k = -0.8; k <= 0.81; k += 0.4) { g.beginPath(); g.moveTo(k * 1.1, -1.05); g.quadraticCurveTo(k * 1.1 * 1.6, 0, k * 1.1, 1.05); g.stroke(); }
+    g.restore(); stemLn(g, 0, -0.97, 0.05, -1.2, 0.09, "#6b4a2a"); shine(g, 0, 0, 1.1);
+  }
+];
 
 let cssDone = false;
 function injectCss() {
@@ -121,7 +271,6 @@ export function createFruity(ctx) {
   const bestKey = () => "unfinished.fruity.best." + (api && api.uid || "");
   const loadBest = () => { try { best = Number(localStorage.getItem(bestKey())) || 0; } catch (_) { best = 0; } };
   const saveBest = () => { try { localStorage.setItem(bestKey(), String(best)); } catch (_) { /* 忽略 */ } };
-  const mkBody = (l, x, y, now) => ({ l, x, y, vx: 0, vy: 0, r: FRUITS[l].r, m: FRUITS[l].r * FRUITS[l].r, born: now, age: 0, dead: false });
 
   function fit() {
     const st = q(".fr-stage"), aw = st.clientWidth - 12, ah = st.clientHeight - 4; if (aw < 50 || ah < 50) return;
@@ -134,54 +283,19 @@ export function createFruity(ctx) {
     const i = api ? api.info() : null; q(".fr-left").textContent = i ? `今日剩 ${i.left} 次` : "";
   }
 
-  /* 物理：圓形、重力、碰撞、摩擦；同級相碰就合成 */
+  /* 物理：依形狀的剛體（會旋轉、滾動）；同級相碰就合成 */
   function step(dt, now) {
-    const SUB = 3, h = dt / SUB;
-    for (let s = 0; s < SUB; s++) {
-      for (const o of B) {
-        o.vy += GRAV * h; o.x += o.vx * h; o.y += o.vy * h; o.vx *= 0.9995; o.vy *= 0.9995;
-        const sp = Math.hypot(o.vx, o.vy); if (sp > 1100) { o.vx *= 1100 / sp; o.vy *= 1100 / sp; }
-      }
-      const merges = [];
-      for (let it = 0; it < 4; it++) {
-        for (const o of B) {
-          if (o.dead) continue;
-          if (o.x < o.r) { o.x = o.r; if (o.vx < 0) o.vx *= -0.05; } else if (o.x > W - o.r) { o.x = W - o.r; if (o.vx > 0) o.vx *= -0.05; }
-          if (o.y > H - o.r) { o.y = H - o.r; if (o.vy > 0) o.vy = 0; o.vx *= 0.985; }
-        }
-        for (let i = 0; i < B.length; i++) {
-          const a = B[i]; if (a.dead) continue;
-          for (let j = i + 1; j < B.length; j++) {
-            const c = B[j]; if (c.dead) continue;
-            const dx = c.x - a.x, dy = c.y - a.y, rs = a.r + c.r; if (dx * dx + dy * dy >= rs * rs) continue;
-            if (a.l === c.l) { a.dead = c.dead = true; merges.push([a, c]); break; }
-            const dd = Math.sqrt(dx * dx + dy * dy) || 0.01, nx = dx / dd, ny = dy / dd, ov2 = rs - dd, ia = 1 / a.m, ic = 1 / c.m, is = ia + ic, cor = ov2 * 0.85;
-            a.x -= nx * cor * ia / is; a.y -= ny * cor * ia / is; c.x += nx * cor * ic / is; c.y += ny * cor * ic / is;
-            const rvx = c.vx - a.vx, rvy = c.vy - a.vy, vn = rvx * nx + rvy * ny;
-            if (vn < 0) {
-              const e = vn < -200 ? 0.1 : 0, jn = -(1 + e) * vn / is;
-              a.vx -= jn * ia * nx; a.vy -= jn * ia * ny; c.vx += jn * ic * nx; c.vy += jn * ic * ny;
-              const tx = -ny, ty = nx, vt = rvx * tx + rvy * ty, mx = 0.3 * jn; let jt = clamp(-vt / is, -mx, mx);
-              a.vx -= jt * ia * tx; a.vy -= jt * ia * ty; c.vx += jt * ic * tx; c.vy += jt * ic * ty;
-            }
-          }
-        }
-      }
-      if (merges.length) {
-        const news = [];
-        for (const [a, c] of merges) {
-          const nl = a.l + 1, nb = mkBody(nl, (a.x + c.x) / 2, (a.y + c.y) / 2, now);
-          nb.vx = (a.vx + c.vx) * 0.25; nb.vy = (a.vy + c.vy) * 0.25; nb.age = Math.max(a.age, c.age); news.push(nb);
-          score += PTS[nl]; effects.push({ x: nb.x, y: nb.y, t0: now, txt: "+" + PTS[nl], col: FRUITS[nl].c });
-          if (nl === WIN_LV) won = true;
-        }
-        B = B.filter(o => !o.dead).concat(news); updateHud();
-      }
-    }
+    B = stepBodies(B, dt, (a, c) => {
+      const nl = a.l + 1, nb = mkBody(nl, (a.x + c.x) / 2, (a.y + c.y) / 2, now, a.a);
+      nb.vx = (a.vx + c.vx) * 0.25; nb.vy = (a.vy + c.vy) * 0.25; nb.w = (a.w + c.w) * 0.25; nb.age = Math.max(a.age, c.age);
+      score += PTS[nl]; effects.push({ x: nb.x, y: nb.y, t0: now, txt: "+" + PTS[nl], col: FRUITS[nl].c });
+      if (nl === WIN_LV) won = true; return nb;
+    });
+    updateHud();
   }
   function update(dt, now) {
     cool = Math.max(0, cool - dt); step(dt, now);
-    let over = false; for (const o of B) { o.age += dt; if (o.age > 1 && o.y - o.r < LINE) over = true; }
+    let over = false; for (const o of B) { o.age += dt; if (o.age > 1 && o.cs.some(c => c.y - c.r < LINE)) over = true; }
     overT = over ? overT + dt : Math.max(0, overT - dt * 2);
     if (won) end(true, now); else if (overT > 1.8) end(false, now);
   }
@@ -194,7 +308,7 @@ export function createFruity(ctx) {
   }
   function drop() {
     if (phase !== "play" || cool > 0) return;
-    B.push(mkBody(cur, aimX, DROP_Y, performance.now())); cur = nxt; nxt = rollLv(); cool = 0.5; updateHud();
+    B.push(mkBody(cur, aimX, SH[cur].rb + 6, performance.now(), (Math.random() - 0.5) * 0.6)); cur = nxt; nxt = rollLv(); cool = 0.5; updateHud();
   }
   function startGame() {
     if (api && !api.start()) { showPanel(phase === "end" ? "end" : "menu", {}); return; }
@@ -220,11 +334,8 @@ export function createFruity(ctx) {
 
   /* ───────── 繪圖 ───────── */
   const rrect = (x, y, ww, hh, r) => { g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + ww, y, x + ww, y + hh, r); g.arcTo(x + ww, y + hh, x, y + hh, r); g.arcTo(x, y + hh, x, y, r); g.arcTo(x, y, x + ww, y, r); g.closePath(); };
-  function fruitAt(l, x, y, r, a) {
-    const F = FRUITS[l]; g.globalAlpha = a;
-    const gr = g.createRadialGradient(x - r * 0.35, y - r * 0.4, r * 0.05, x, y, r * 1.05); gr.addColorStop(0, "#ffffff"); gr.addColorStop(0.35, F.c); gr.addColorStop(1, F.c);
-    g.beginPath(); g.arc(x, y, r, 0, 6.2832); g.fillStyle = gr; g.fill(); g.lineWidth = 1.6; g.strokeStyle = "rgba(0,0,0,.28)"; g.stroke();
-    g.font = `${Math.round(r * 1.3)}px ${EMOJI_FONT}`; g.textAlign = "center"; g.textBaseline = "middle"; g.fillStyle = "#000"; g.fillText(F.e, x, y + r * 0.06); g.globalAlpha = 1;
+  function fruitAt(l, x, y, ang, al, sc = 1) {
+    const sh = SH[l]; g.save(); g.globalAlpha = al; g.translate(x, y); g.rotate(ang); g.scale(sh.k * sc, sh.k * sc); g.translate(-sh.cx, -sh.cy); DRAW[l](g); g.restore();
   }
   function draw(now) {
     fit(); if (!cv.width) return;
@@ -235,10 +346,10 @@ export function createFruity(ctx) {
     g.setLineDash([8, 6]); g.lineWidth = 2; g.strokeStyle = overT > 0 ? `rgba(230,40,40,${0.55 + 0.45 * Math.sin(now / 90)})` : "rgba(220,80,80,.55)";
     g.beginPath(); g.moveTo(0, LINE); g.lineTo(W, LINE); g.stroke(); g.setLineDash([]);
     if (phase === "play") {
-      const F = FRUITS[cur]; g.setLineDash([3, 6]); g.lineWidth = 1.5; g.strokeStyle = "rgba(80,50,20,.25)"; g.beginPath(); g.moveTo(aimX, DROP_Y + F.r); g.lineTo(aimX, H); g.stroke(); g.setLineDash([]);
-      fruitAt(cur, aimX, DROP_Y, F.r, cool > 0 ? 0.35 : 1);
+      const sy = SH[cur].rb + 6; g.setLineDash([3, 6]); g.lineWidth = 1.5; g.strokeStyle = "rgba(80,50,20,.25)"; g.beginPath(); g.moveTo(aimX, sy + SH[cur].rb); g.lineTo(aimX, H); g.stroke(); g.setLineDash([]);
+      fruitAt(cur, aimX, sy, 0, cool > 0 ? 0.35 : 1);
     }
-    for (const o of B) { const t = (now - o.born) / 200, s = t < 1 ? 0.7 + 0.3 * t + 0.22 * Math.sin(Math.PI * t) : 1; fruitAt(o.l, o.x, o.y, o.r * s, 1); }
+    for (const o of B) { const t = (now - o.born) / 200, s = t < 1 ? 0.7 + 0.3 * t + 0.22 * Math.sin(Math.PI * t) : 1; fruitAt(o.l, o.x, o.y, o.a, 1, s); }
     effects = effects.filter(e => now - e.t0 < 900);
     for (const e of effects) { const u = (now - e.t0) / 900; g.globalAlpha = 1 - u; g.lineWidth = 3; g.strokeStyle = e.col; g.beginPath(); g.arc(e.x, e.y, 16 + u * 44, 0, 6.2832); g.stroke(); g.font = `900 20px ${EMOJI_FONT}`; g.textAlign = "center"; g.textBaseline = "middle"; g.fillStyle = e.col; g.strokeStyle = "#fff"; g.lineWidth = 3; g.strokeText(e.txt, e.x, e.y - u * 34); g.fillText(e.txt, e.x, e.y - u * 34); g.globalAlpha = 1; }
     g.restore(); g.lineWidth = 3; g.strokeStyle = "#c9954a"; rrect(1.5, 1.5, W - 3, H - 3, 14); g.stroke();
@@ -252,7 +363,7 @@ export function createFruity(ctx) {
   }
 
   /* ───────── 操作：移動＝瞄準，放開／點一下＝丟下 ───────── */
-  const aimFrom = e => { if (phase !== "play") return; const r = cv.getBoundingClientRect(), rr = FRUITS[cur].r; aimX = clamp((e.clientX - r.left) / r.width * W, rr + 2, W - rr - 2); };
+  const aimFrom = e => { if (phase !== "play") return; const r = cv.getBoundingClientRect(), rr = SH[cur].rb; aimX = clamp((e.clientX - r.left) / r.width * W, rr + 2, W - rr - 2); };
   cv.addEventListener("pointerdown", e => { e.preventDefault(); try { cv.setPointerCapture(e.pointerId); } catch (_) { /* 忽略 */ } aimFrom(e); });
   cv.addEventListener("pointermove", aimFrom);
   cv.addEventListener("pointerup", e => { aimFrom(e); drop(); });

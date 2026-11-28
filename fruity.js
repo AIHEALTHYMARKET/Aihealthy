@@ -2,7 +2,9 @@
    ・3D 遊戲庭：走進去出現「開始玩」，進入後開啟 2D 物理小遊戲（兩顆相同水果合成更大的水果，8 種）
    ・合成最大的 🍉 西瓜＝勝利；水果超出頂端虛線太久＝失敗
    ・次數、廣告、獎勵都由 game.js 透過 ctx.api 處理：
-       api = { uid, info(), start(), watchAd(), reward(score, won), ask(msg) } */
+       api = { uid, info(), start(), watchAd(), reward(score, won), ask(msg) }
+   ・info() 回傳 { left, free, played, adOk, adMsg, unlimited }：
+       unlimited＝true 代表今天已完成每日學習任務，無限玩（畫面顯示「今日無限」，不顯示 999） */
 import * as THREE from "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js";
 import { Bld, MAT } from "./world.js";
 import { esc } from "./helpers.js";
@@ -23,6 +25,8 @@ const EMOJI_FONT = '"Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans
 export const HALL = { cx: 610, cz: 75, w: 120, d: 90 };
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const rollLv = () => { const r = Math.random() * 100; return r < 35 ? 0 : r < 65 ? 1 : r < 87 ? 2 : 3; };
+// 次數文字：無限玩時顯示「今日無限」，否則顯示剩幾次
+const leftTxt = i => i.unlimited ? "今日無限" : `今日剩 ${i.left} 次`;
 
 /* ───────── 水果形狀與剛體物理 ─────────
    每種水果由幾個「碰撞圓」組成（單位尺寸），啟動時用取樣算出面積、質心與轉動慣量，
@@ -198,7 +202,8 @@ function injectCss() {
 .fr-btn{border:0;border-radius:12px;padding:12px 14px;font-weight:800;font-size:14px;background:linear-gradient(135deg,#ffe03a,#f0a800);color:#3a2600}
 .fr-btn.alt{background:#ffffff1f;color:#fff;border:1px solid #ffffff44}
 .fr-btn:disabled{opacity:.45}
-.fr-panel .fr-small{font-size:11px;color:#9aa6bb}`;
+.fr-panel .fr-small{font-size:11px;color:#9aa6bb}
+.fr-panel .fr-unl{display:inline-block;font-size:12px;font-weight:800;color:#3a2600;background:linear-gradient(135deg,#ffe03a,#f0a800);border-radius:20px;padding:4px 12px}`;
   document.head.appendChild(s);
 }
 
@@ -280,7 +285,7 @@ export function createFruity(ctx) {
   function updateHud() {
     q(".fr-sc").textContent = score; q(".fr-best").textContent = best;
     q(".fr-nx span").textContent = phase === "play" ? FRUITS[nxt].e : "–";
-    const i = api ? api.info() : null; q(".fr-left").textContent = i ? `今日剩 ${i.left} 次` : "";
+    const i = api ? api.info() : null; q(".fr-left").textContent = i ? leftTxt(i) : "";
   }
 
   /* 物理：依形狀的剛體（會旋轉、滾動）；同級相碰就合成 */
@@ -317,15 +322,16 @@ export function createFruity(ctx) {
   }
 
   function showPanel(kind, dd = {}) {
-    const i = api ? api.info() : { left: 99, free: 3, played: 0, adOk: false, adMsg: "" };
+    const i = api ? api.info() : { left: 99, free: 3, played: 0, adOk: false, adMsg: "", unlimited: false };
     const chain = FRUITS.map(f => `<span>${f.e}</span>`).join("<i>›</i>");
     let head, body;
     if (kind === "menu") { head = `<div class="fr-big">🍉</div><h3>水果合成</h3>`; body = `<div class="fr-row">${chain}</div><p>兩顆相同的水果碰在一起，會合成更大的水果。合成出最大的 🍉 西瓜就獲勝；水果堆超過頂端虛線太久就輸了！</p>`; }
     else { head = dd.won ? `<div class="fr-big">🎉</div><h3>合成了大西瓜！</h3>` : `<div class="fr-big">💥</div><h3>水果堆太高了</h3>`; body = `<p>本局分數 <b style="color:#ffd24a;font-size:22px">${score}</b>${dd.coins ? `<br>獲得 ${dd.coins} coin` : ""}</p>`; }
+    const unl = i.unlimited ? `<span class="fr-unl">🎮 今日任務已完成・無限玩</span>` : "";
     let btns;
-    if (i.left > 0) btns = `<button type="button" class="fr-btn" data-go>${kind === "menu" ? "開始遊戲" : "再玩一次"}（剩 ${i.left} 次）</button>`;
-    else btns = `<p class="fr-small">今天的 ${i.free} 次免費機會用完了</p><button type="button" class="fr-btn" data-ad ${i.adOk ? "" : "disabled"}>📺 看廣告再玩一次</button>${i.adMsg ? `<p class="fr-small">${esc(i.adMsg)}</p>` : ""}`;
-    panel.innerHTML = `${head}${body}<div class="fr-btns">${btns}<button type="button" class="fr-btn alt" data-x>離開</button></div><p class="fr-small">每天免費 ${i.free} 次・今日已玩 ${i.played} 次・看完指定課程可再玩</p>`;
+    if (i.left > 0) btns = `<button type="button" class="fr-btn" data-go>${kind === "menu" ? "開始遊戲" : "再玩一次"}（${i.unlimited ? "今日無限" : `剩 ${i.left} 次`}）</button>`;
+    else btns = `<p class="fr-small">今天的 ${i.free} 次免費機會用完了</p><button type="button" class="fr-btn" data-ad ${i.adOk ? "" : "disabled"}>📺 看廣告再玩一次</button>${i.adMsg ? `<p class="fr-small">${esc(i.adMsg)}</p>` : ""}<p class="fr-small">完成社區任務官的每日學習任務，今天就能無限玩！</p>`;
+    panel.innerHTML = `${head}${body}${unl}<div class="fr-btns">${btns}<button type="button" class="fr-btn alt" data-x>離開</button></div><p class="fr-small">${i.unlimited ? `今日已玩 ${i.played} 次・明天恢復每天 ${i.free} 次免費` : `每天免費 ${i.free} 次・今日已玩 ${i.played} 次・看完指定課程可再玩`}</p>`;
     panel.classList.remove("hidden");
     panel.querySelector("[data-go]")?.addEventListener("click", startGame);
     panel.querySelector("[data-ad]")?.addEventListener("click", async () => { try { if (api && await api.watchAd()) close(); } catch (e) { console.warn(e); } });
@@ -368,8 +374,10 @@ export function createFruity(ctx) {
   cv.addEventListener("pointermove", aimFrom);
   cv.addEventListener("pointerup", e => { aimFrom(e); drop(); });
   q(".fr-x").addEventListener("click", () => {
-    if (phase === "play" && api && api.ask) api.ask("離開會結束這一局（今日次數不會退還），確定要離開嗎？").then(ok => { if (ok) close(); });
-    else close();
+    if (phase === "play" && api && api.ask) {
+      const i = api.info();
+      api.ask(i.unlimited ? "離開會結束這一局，確定要離開嗎？" : "離開會結束這一局（今日次數不會退還），確定要離開嗎？").then(ok => { if (ok) close(); });
+    } else close();
   });
 
   function open() {
@@ -387,7 +395,7 @@ export function createFruity(ctx) {
     },
     info() {
       const i = api ? api.info() : null;
-      return { name: `🍉 水果合成遊戲庭${i ? `・今日剩 ${i.left} 次` : ""}`, acts: [{ label: "🍉 開始玩", fn: open }] };
+      return { name: `🍉 水果合成遊戲庭${i ? `・${leftTxt(i)}` : ""}`, acts: [{ label: "🍉 開始玩", fn: open }] };
     },
     destroy() {
       close(); ov.remove(); ctx.root.remove(cg);

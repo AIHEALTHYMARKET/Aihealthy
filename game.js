@@ -22,6 +22,8 @@ const SCENES = [
 const WATER_MAX = 50, DROP_MS = 3 * 3600 * 1000 / WATER_MAX;
 // 房子外觀裝潢（共 6 級，每級＝看一次廣告）
 const DECOS = ["花箱", "遮陽棚", "串燈", "花拱門", "圓圓樹籬", "旗幟"], DECO_MAX = DECOS.length;
+// 每日任務：每天從「任務池」輪流挑幾個學習單元、筆記要超過幾個字、每天的 coin 目標
+const DAILY_N = 2, NOTE_MIN = 50, DAILY_GOAL = 100;
 
 /* ═════════ 裝扮資料（Q 版貓咪：品種＝外型與花紋，毛色＝顏色）═════════ */
 const S = (id, name, color, price, minRank = 0) => ({ id, slot: "skin", name, color, price, minRank });   // 毛色（沿用舊的 skin_ 編號，舊購買紀錄不會丟）
@@ -54,6 +56,7 @@ let db, toast, esc, run;
 let user = null, admin = false, state = null, rank = 0, rewards = [], myReqs = [];
 let adCat = null, adLessons = [], doneMap = {};   // 裝潢廣告：指定分類、其課程、我已學完的課程
 let frCat = null, frLessons = [];   // 水果遊戲庭：指定廣告分類與其課程
+let dqPool = [], progDone = {}, noteLen = {}, dqLoaded = false;   // 每日任務：任務池（我讀得到的）、我已學完的單元、各單元筆記字數
 let cats = [], access = {};           // 場景用：學習分類與我的分類權限
 let world = null, worldCanvas = null, waterT = 0, noteT = 0;
 let tab = "style", slotTab = "breed", saveT = null, dirty = false, pend = { coins: 0, earn: 0 };
@@ -73,7 +76,7 @@ const defaults = () => ({
 });
 export function init(o) { ({ db, toast, esc, run } = o); }
 export function reset() { stopPresence(); resMap.clear(); onMap.clear(); zone = "town"; clearInterval(waterT);
-; world?.destroy(); world = null; worldCanvas = null; user = null; admin = false; state = null; rank = 0; rewards = []; myReqs = []; cats = []; access = {}; adCat = null; adLessons = []; doneMap = {}; frCat = null; frLessons = []; pend = { coins: 0, earn: 0 }; dirty = false; const st = document.querySelector("#view-game .game-stage"); if (st) st.innerHTML = ""; }
+; world?.destroy(); world = null; worldCanvas = null; user = null; admin = false; state = null; rank = 0; rewards = []; myReqs = []; cats = []; access = {}; adCat = null; adLessons = []; doneMap = {}; frCat = null; frLessons = []; dqPool = []; progDone = {}; noteLen = {}; dqLoaded = false; pend = { coins: 0, earn: 0 }; dirty = false; const st = document.querySelector("#view-game .game-stage"); if (st) st.innerHTML = ""; }
 const ensureDay = () => { if (state.day?.d !== today()) { state.day = { d: today(), lessons: 0, notes: 0, listenCoins: 0 }; dirty = true; } };
 
 // 遊戲畫面內的提示訊息（不在遊戲畫面時，退回使用全站提示）
@@ -129,7 +132,8 @@ export async function load(u, isAdm) {
   access = {}; ac?.forEach(x => { const v = x.data(); if (v.categoryId) access[v.categoryId] = v.status; });
   await loadAds();
   await loadFruityAds();
-  ensureDay(); dailyLogin(); rankBonus();
+  await loadDaily();
+  ensureDay(); pickDaily(); checkDaily(false); dailyLogin(); rankBonus();
   if (dirty) schedule();
   paintHud(); if (gameOpen()) paintPanel();
   world?.refresh();
@@ -147,6 +151,7 @@ export async function flush() {
 /* ═════════ 賺 coin ═════════ */
 function award(n, why) {
   if (!state || n <= 0) return;
+  ensureDay(); state.day.earned = (state.day.earned | 0) + n;      // 今天賺到的 coin（每日任務的 coin 目標用）
   state.coins += n; state.totalEarned += n; pend.coins += n; pend.earn += n; dirty = true; schedule();
   note(`+${n} coin　${why}`); popup(n); paintHud();
 }
@@ -164,15 +169,21 @@ function rankBonus() {
 }
 export function onLessonComplete(id) {
   if (!state || !id) return;
+  progDone[id] = true; checkDaily(true);
   decoCheck(id);
   if (state.lessonAwarded[id]) return;
   state.lessonAwarded[id] = true; ensureDay(); state.day.lessons++; dirty = true;
   award(50, "完成學習單元");
 }
 export function onNote(id, content) {
-  if (!state || !id || state.noteAwarded[id] || String(content || "").trim().length < 10) return;
-  state.noteAwarded[id] = true; ensureDay(); state.day.notes++; dirty = true;
-  award(5, "寫下學習筆記");
+  if (!state || !id) return;
+  const txt = String(content || "").trim();
+  noteLen[id] = Array.from(txt).length;                              // 每日任務：記下這個單元的筆記字數
+  if (!state.noteAwarded[id] && txt.length >= 10) {
+    state.noteAwarded[id] = true; ensureDay(); state.day.notes++; dirty = true;
+    award(5, "寫下學習筆記");
+  }
+  checkDaily(true); if (gameOpen() && tab === "daily") paintPanel();
 }
 function pickleReward(kind) {
   if (!state) return 0; ensureDay();
@@ -193,6 +204,78 @@ export function listenTick() {
   if (n <= 0) return;
   state.day.listenCoins += n; dirty = true;
   award(n, "專心收聽");
+}
+
+/* ═════════ 每日任務（社區任務官 NPC 與「每日任務」選單共用）═════════
+   ・後台勾選「任務池」（lessons.dailyTask＝true；categories.dailyCount＝該分類任務池數量，讓學員知道有沒有設定）。
+   ・每天自動輪流挑 DAILY_N 個給學員；已 100% 完成的單元不會挑到；挑出的 id 存在 state.day.dq，當天不再變。
+   ・單元「學完 ＋ 筆記超過 NOTE_MIN 字」才算完成；全部完成 → state.day.dqAll＝true → 當天遊戲無限玩。
+   ・舊筆記字數夠也算（讀取時會讀取所有筆記）。 */
+const noteOk = id => (noteLen[id] | 0) > NOTE_MIN;
+const taskDone = id => !!progDone[id] && noteOk(id);
+const catName = id => cats.find(c => c.id === id)?.name || "未分類";
+async function loadDaily() {
+  dqPool = []; dqLoaded = false;
+  if (!user) return;
+  try {
+    const [pr, nt] = await Promise.all([
+      getDocs(collection(db, "users", user.uid, "progress")).catch(() => null),
+      getDocs(collection(db, "users", user.uid, "notes")).catch(() => null)
+    ]);
+    progDone = {}; pr?.forEach(d => { const v = d.data(); if (v.completed || (v.percent | 0) >= 100) progDone[d.id] = true; });
+    noteLen = {}; nt?.forEach(d => { const v = d.data(), id = v.lessonId || d.id, n = Array.from(String(v.content || "").trim()).length; noteLen[id] = Math.max(noteLen[id] | 0, n); });
+    const ok = cats.filter(c => allowed(c) && (admin || (c.dailyCount | 0) > 0));
+    const snaps = await Promise.all(ok.map(c => getDocs(query(collection(db, "lessons"), where("categoryId", "==", c.id), where("dailyTask", "==", true))).catch(e => { console.warn("讀取任務池失敗", c.id, e.code); return null; })));
+    snaps.forEach(s => s && s.docs.forEach(d => dqPool.push({ id: d.id, ...d.data() })));
+    const ci = id => cats.findIndex(c => c.id === id);
+    dqPool.sort((a, b) => (ci(a.categoryId) - ci(b.categoryId)) || (sortKey(a) - sortKey(b)));
+    dqLoaded = true;
+  } catch (e) { console.warn("讀取每日任務失敗", e.code || e.message); }
+}
+// 今天的任務：從任務池（排除已 100% 完成的單元）依日期輪流挑 DAILY_N 個
+function pickDaily() {
+  if (!state || !dqLoaded) return; ensureDay();
+  const dd = state.day; if (Array.isArray(dd.dq) && dd.dq.length) return;
+  const cand = dqPool.filter(l => !progDone[l.id]); if (!cand.length) return;
+  const dn = Math.floor(Date.parse(today() + "T00:00:00Z") / 864e5), n = Math.min(DAILY_N, cand.length), st = (dn * DAILY_N) % cand.length;
+  dd.dq = Array.from({ length: n }, (_, i) => cand[(st + i) % cand.length].id); dirty = true; schedule();
+}
+// 全部完成？→ 解鎖今天各項遊戲無限玩
+function checkDaily(announce) {
+  if (!state) return; ensureDay(); const dd = state.day; if (dd.dqAll) return;
+  const ids = (dd.dq || []).filter(id => dqPool.some(l => l.id === id)); if (!ids.length) return;
+  if (ids.every(taskDone)) { dd.dqAll = true; dirty = true; schedule(); if (announce) note("🎉 今日學習任務完成！今天每項遊戲都能無限玩"); }
+}
+// 給 NPC 與選單用的今日狀態
+function daily() {
+  const name = user?.displayName || "學員";
+  if (!state) return { name, tasks: [], allDone: false, reason: "off", earned: 0, goal: DAILY_GOAL, decoLv: 0, decoMax: DECO_MAX, decoNext: "", nextRank: "" };
+  ensureDay(); if (!(state.day.dq || []).length) pickDaily();
+  const dd = state.day;
+  const tasks = (dd.dq || []).map(id => dqPool.find(l => l.id === id)).filter(Boolean).map(l => ({ id: l.id, title: l.title, cat: catName(l.categoryId), done: taskDone(l.id) }));
+  const reason = tasks.length ? "" : !cats.some(c => (c.dailyCount | 0) > 0) ? "none" : dqPool.length ? "done" : "off";
+  const lv = state.deco | 0;
+  return { name, tasks, allDone: tasks.length > 0 && (!!dd.dqAll || tasks.every(t => t.done)), reason, earned: dd.earned | 0, goal: DAILY_GOAL, decoLv: lv, decoMax: DECO_MAX, decoNext: DECOS[lv] || "", nextRank: RANKS[rank + 1] || "" };
+}
+// 從 NPC 直接前往某個任務單元：切到該專區、點開分類、點開單元（沿用裝潢廣告的做法）
+function goTask(id) {
+  const l = dqPool.find(x => x.id === id), c = l && cats.find(x => x.id === l.categoryId); if (!c) return;
+  openCat(c.id);
+  if (allowed(c)) document.querySelector(`#view-${c.type} [data-open="${CSS.escape(l.id)}"]`)?.click();
+}
+function paintDaily() {
+  const d = daily(), pct = Math.min(100, Math.round(d.earned / Math.max(1, d.goal) * 100));
+  const row = (ok, t, s, btn = "") => `<div class="g-task${ok ? " ok" : ""}"><span>${ok ? "✓" : "○"}</span><div><b>${t}</b><small>${s}</small></div>${btn}</div>`;
+  const tasks = d.tasks.length ? d.tasks.map(t => row(t.done, `《${esc(t.title)}》`, `${esc(t.cat)}｜單元 ${progDone[t.id] ? "✓ 已學完" : "○ 尚未學完"}｜筆記 ${noteOk(t.id) ? "✓" : "○"} ${noteLen[t.id] | 0} 字（需超過 ${NOTE_MIN} 字）`, t.done ? "" : `<button class="btn btn-primary btn-small" data-gotask="${esc(t.id)}" style="margin-left:auto;flex-shrink:0">前往</button>`)).join("")
+    : `<div class="empty-state">${d.reason === "none" ? "管理員還沒有設定每日學習任務。" : d.reason === "off" ? "任務在需要審核的分類裡，取得進入權限後才看得到。" : "指定的學習單元你都已學完，今天沒有新任務，太厲害了！"}</div>`;
+  $("gBody").innerHTML = `<p class="form-hint">每天一次：完成「學習任務」＋「賺 coin 擴建屋子」。學習任務要學完單元，並在該單元寫下超過 ${NOTE_MIN} 字的筆記才算完成。</p>
+  <p class="eyebrow" style="margin:6px 0">📚 今日學習任務</p><div class="g-tasks">${tasks}</div>
+  <div class="g-task${d.allDone ? " ok" : ""}"><span>${d.allDone ? "🎮" : "🔒"}</span><div><b>任務獎勵：每項遊戲今天無限玩</b><small>${d.allDone ? "已解鎖！遊戲庭、匹克球今天沒有次數限制" : "完成全部學習任務就解鎖"}</small></div></div>
+  <p class="eyebrow" style="margin:14px 0 6px">🏡 今日賺 coin・擴建屋子</p>
+  <div class="g-tasks">${row(d.earned >= d.goal, `今天已賺 ${d.earned} / ${d.goal} coin`, `<span class="progress-track" style="display:block;margin-top:6px"><i style="width:${pct}%"></i></span>`)}
+  ${row(d.decoLv >= d.decoMax, `房子外觀裝潢 ${d.decoLv}/${d.decoMax}`, d.decoLv >= d.decoMax ? "已全部完成" : `下一個：${esc(d.decoNext)}（到「房子裝潢」看廣告升級）`)}
+  ${row(false, "賺 coin 的方法", "收成花園、湖邊釣魚賣魚、玩遊戲庭、打匹克球、完成學習單元")}</div>`;
+  $("gBody").querySelectorAll("[data-gotask]").forEach(b => b.onclick = () => goTask(b.dataset.gotask));
 }
 
 /* ═════════ 花園：水桶、種植、澆水、收成 ═════════ */
@@ -299,6 +382,7 @@ function startLoop() {
       world = createTown({ ...base, scenes: SCENES, uid: user.uid, myName: user.displayName || "我", houses: houseList, houseVer: () => houseVer + ":" + sceneOf(rank) + ":" + (state.deco | 0) + ":" + parkedIds().join(","), others: othersNow, report, enterHome: () => setZone("home", "house"), spawn: spawnAt,
         note, catchFish, fishCount: () => basket.length, fishValue, sellFish, openFish, award ,
         fruity: { uid: user.uid, info: fruityInfo, start: fruityStart, watchAd: fruityWatchAd, reward: fruityReward, ask },
+        npcApi: { daily, goTask, openMenu: t => openMenu(t), goPlace: k => go(k) },
         pickle: createPickle({ db, uid: user.uid, name: (user.displayName || "學員").slice(0, 12), note, reward: pickleReward })
 });
       spawnAt = "";
@@ -409,10 +493,10 @@ export function render() {
 }
 function paintPanel() {
   const root = $("gPanel"); if (!root || !state) return;
-  const tabs = [["style", "造型商店"], ["deco", "房子裝潢"], ["car", "車庫"], ["reward", "獎勵兌換"], ["fish", "魚簍"], ["task", "任務與獎銜"]];
+  const tabs = [["daily", "每日任務"], ["style", "造型商店"], ["deco", "房子裝潢"], ["car", "車庫"], ["reward", "獎勵兌換"], ["fish", "魚簍"], ["task", "任務與獎銜"]];
   root.innerHTML = `<div class="g-tabs">${tabs.map(([k, n]) => `<button class="g-tab${tab === k ? " active" : ""}" data-gtab="${k}">${n}</button>`).join("")}</div><div id="gBody"></div>`;
   root.querySelectorAll("[data-gtab]").forEach(b => b.onclick = () => { tab = b.dataset.gtab; paintPanel(); });
-  if (tab === "style") paintStyle(); else if (tab === "deco") paintDeco(); else if (tab === "car") paintCars(); else if (tab === "reward") paintRewards(); else if (tab === "fish") paintFish(); else paintTasks();
+  if (tab === "daily") paintDaily(); else if (tab === "style") paintStyle(); else if (tab === "deco") paintDeco(); else if (tab === "car") paintCars(); else if (tab === "reward") paintRewards(); else if (tab === "fish") paintFish(); else paintTasks();
 }
 /* ═════════ 房子外觀裝潢：看廣告＝學習指定分類內一個「沒學過、沒用過」的檔案 ═════════ */
 async function loadAds() {
@@ -457,7 +541,7 @@ function paintDeco() {
   $("gBody").querySelector("[data-ad]")?.addEventListener("click", watchAd);
 }
 
-/* ═════════ 水果遊戲庭：每天 3 次免費，之後看廣告（指定分類的課程）才能再玩 ═════════ */
+/* ═════════ 水果遊戲庭：每天 3 次免費，之後看廣告（指定分類的課程）才能再玩；完成每日學習任務＝今天無限玩 ═════════ */
 const FR_FREE = 3;
 async function loadFruityAds() {
   frCat = cats.find(c => c.fruityAds) || null; frLessons = [];
@@ -468,14 +552,15 @@ async function loadFruityAds() {
   } catch (e) { console.warn("讀取遊戲廣告失敗", e.code || e.message); }
 }
 function fruityInfo() {
-  if (!state) return { left: 0, free: FR_FREE, played: 0, ads: 0, adOk: false, adMsg: "資料尚未載入" };
-  ensureDay(); const d = state.day, played = d.fyPlays | 0, ads = d.fyAds | 0, used = d.fyAdIds || [];
+  if (!state) return { left: 0, free: FR_FREE, played: 0, ads: 0, adOk: false, adMsg: "資料尚未載入", unlimited: false };
+  ensureDay(); const d = state.day, played = d.fyPlays | 0, ads = d.fyAds | 0, used = d.fyAdIds || [], unlimited = !!d.dqAll;
   let adOk = false, adMsg = "";
   if (!frCat) adMsg = "管理員尚未設定遊戲廣告分類";
   else if (!allowed(frCat)) { adOk = true; adMsg = `需先申請進入「${frCat.name}」才能看廣告`; }
   else if (frLessons.some(l => !used.includes(l.id))) adOk = true;
   else adMsg = "今天的廣告都看完了，明天再來吧";
-  return { left: Math.max(0, FR_FREE + ads - played), free: FR_FREE, played, ads, adOk, adMsg };
+  // 每日學習任務全部完成 → 今天無限玩（left 給很大的數字，不需要看廣告）
+  return { left: unlimited ? 999 : Math.max(0, FR_FREE + ads - played), free: FR_FREE, played, ads, adOk, adMsg, unlimited };
 }
 function fruityStart() {
   const i = fruityInfo(); if (i.left <= 0) return false;
@@ -603,6 +688,7 @@ function paintTasks() {
   ensureDay();
   const d = state.day, cur = sceneOf(rank), row = (ok, t, s) => `<div class="g-task${ok ? " ok" : ""}"><span>${ok ? "✓" : "○"}</span><div><b>${t}</b><small>${s}</small></div></div>`;
   $("gBody").innerHTML = `<div class="g-tasks">
+    ${row(!!d.dqAll, "每日學習任務", `到社區廣場找任務官小喵，學完指定單元並寫下超過 ${NOTE_MIN} 字筆記，今天每項遊戲無限玩（也可在「每日任務」分頁查看）`)}
     ${row(state.lastLogin === today(), "每日登入", `+10～40 coin，連續天數越多越多（目前 ${state.streak || 0} 天）`)}
     ${row(d.lessons > 0, "完成學習單元", `每個單元首次完成 +50 coin（今天完成 ${d.lessons} 個）`)}
     ${row(d.notes > 0, "寫學習筆記", `每個單元首次寫 10 字以上筆記 +5 coin（今天 ${d.notes} 則）`)}
@@ -621,16 +707,18 @@ export async function renderAdmin() {
   const box = $("gameAdminBody"); if (!box || !admin) return;
   box.innerHTML = "<div class='empty-state'>載入中…</div>";
   try {
-    const [us, rk, rw, rq] = await Promise.all([getDocs(collection(db, "users")), getDocs(collection(db, "memberRanks")), getDocs(collection(db, "gameRewards")), getDocs(collection(db, "rewardRequests"))]);
+    const [us, rk, rw, rq, ll] = await Promise.all([getDocs(collection(db, "users")), getDocs(collection(db, "memberRanks")), getDocs(collection(db, "gameRewards")), getDocs(collection(db, "rewardRequests")), getDocs(collection(db, "lessons"))]);
     const ranks = {}; rk.forEach(d => ranks[d.id] = d.data().rank | 0);
     const users = us.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => String(a.name || a.email).localeCompare(String(b.name || b.email)));
     const rws = rw.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => (a.cost || 0) - (b.cost || 0));
     const reqs = rq.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => secs(b.requestedAt) - secs(a.requestedAt));
+    const allLessons = ll.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => sortKey(a) - sortKey(b));
     const recent = reqs.slice(0, 50);
     const when = t => secs(t) ? new Date(secs(t) * 1000).toLocaleString("zh-TW", { hour12: false }) : "";
     const rankOpts = sel => RANKS.map((n, i) => `<option value="${i}" ${i === sel ? "selected" : ""}>${esc(n)}</option>`).join("");
     const slotLabel = s => s.label + (s.minTier ? `（${SCENES[s.minTier].name}起）` : "");
     box.innerHTML = `
+    <div class="panel"><h3>每日學習任務池</h3><p class="form-hint">勾選要放進「每日任務」的學習單元。系統每天自動輪流挑 ${DAILY_N} 個給每位學員，已 100% 完成的單元不會再給；學員要學完單元並在該單元寫下超過 ${NOTE_MIN} 字筆記才算完成，全部完成後當天各項遊戲無限玩。勾選後立即儲存。（每天出幾個：改 game.js 最上方的 DAILY_N）</p>${cats.map(c => { const ls = allLessons.filter(l => l.categoryId === c.id); return `<p class="eyebrow" style="margin:14px 0 4px">${esc(c.name)}　<span style="color:#98a1af">${ls.filter(l => l.dailyTask).length}/${ls.length}</span></p>` + (ls.map(l => `<label class="check-row" style="padding:7px 0;font-size:13px"><input type="checkbox" data-dq="${esc(l.id)}" data-cat="${esc(c.id)}" ${l.dailyTask ? "checked" : ""}> ${esc(l.title)}</label>`).join("") || "<div class='empty-state'>此分類還沒有單元。</div>"); }).join("") || "<div class='empty-state'>尚未建立分類。</div>"}</div>
     <div class="panel"><h3>場景配置</h3><p class="form-hint">指定每個學習分類要放在地圖上的哪個位置。選「自動」會依專區分配（營養課程→廚房／溫室／風車，MP3→電腦桌／投影幕／客廳電視）。放不下的分類會出現在前院的「信箱」裡。</p>${cats.map(c => `<div class="member-row"><div><b>${esc(c.name)}</b><small>${c.type === "nutrition" ? "營養課程" : "MP3 聆聽學習"}</small></div><select class="g-rank-sel g-spot-sel" data-spot="${esc(c.id)}"><option value="">自動</option>${SLOTS.map(s => `<option value="${esc(s.key)}" ${c.spot === s.key ? "selected" : ""}>${esc(slotLabel(s))}</option>`).join("")}</select></div>`).join("") || "<div class='empty-state'>尚未建立分類。</div>"}</div>
     <div class="panel"><h3>房子裝潢廣告分類</h3><p class="form-hint">學員「看廣告」升級房子外觀時，要學的就是這個分類裡的檔案（每人每個檔案只能用一次、學過的不會再出現）。建議選「開放」分類，避免學員要先申請；選好後立即儲存。</p><select class="g-rank-sel g-spot-sel" id="adCatSel"><option value="">（未設定）</option>${cats.map(c => `<option value="${esc(c.id)}" ${c.decoAds ? "selected" : ""}>${esc(c.name)}</option>`).join("")}</select></div>
     <div class="panel"><h3>水果遊戲庭廣告分類</h3><p class="form-hint">學員每天玩完 3 次免費機會後，要完整學完這個分類裡的一個課程（看廣告）才能再玩一次；同一個課程一天只算一次。建議選「開放」分類。選好後立即儲存。</p><select class="g-rank-sel g-spot-sel" id="frCatSel"><option value="">（未設定）</option>${cats.map(c => `<option value="${esc(c.id)}" ${c.fruityAds ? "selected" : ""}>${esc(c.name)}</option>`).join("")}</select></div>
@@ -639,6 +727,17 @@ export async function renderAdmin() {
     <div class="panel"><h3>獎勵清單</h3>${rws.map(r => `<div class="admin-item"><div><b>${esc(r.title)}</b><small>${r.cost} coin${r.rankRequired ? "｜需「" + esc(RANKS[r.rankRequired]) + "」" : ""}｜${r.active === false ? "已下架" : "上架中"}</small></div><div class="admin-actions"><button class="mini-btn" data-rwtoggle="${esc(r.id)}" data-on="${r.active === false ? 1 : 0}">${r.active === false ? "上架" : "下架"}</button><button class="mini-btn danger" data-rwdel="${esc(r.id)}">刪除</button></div></div>`).join("") || "<div class='empty-state'>尚未建立獎勵。</div>"}</div></div>
     <div class="panel"><h3>學員獎銜</h3><p class="form-hint">選擇後立即儲存。學員重新整理後，房子會升級並獲得晉升 coin（每個獎銜只發一次）。</p>${users.map(u => `<div class="member-row"><div><b>${esc(u.name || "未提供名稱")}</b><small>${esc(u.email || "")}</small></div><select class="g-rank-sel" data-rankuid="${esc(u.id)}" data-email="${esc(u.email || "")}" data-name="${esc(u.name || "")}">${rankOpts(ranks[u.id] | 0)}</select></div>`).join("") || "<div class='empty-state'>還沒有學員。</div>"}</div>`;
     const again = () => renderAdmin();
+    // 任務池：勾選＝lessons.dailyTask；同時把該分類的任務數寫到 categories.dailyCount，學員才知道有沒有設定
+    box.querySelectorAll("[data-dq]").forEach(cb => cb.onchange = () => run(async () => {
+      const lid = cb.dataset.dq, cid = cb.dataset.cat;
+      await updateDoc(doc(db, "lessons", lid), { dailyTask: cb.checked });
+      const l = allLessons.find(x => x.id === lid); if (l) l.dailyTask = cb.checked;
+      const n = allLessons.filter(x => x.categoryId === cid && x.dailyTask).length;
+      await updateDoc(doc(db, "categories", cid), { dailyCount: n });
+      const c = cats.find(x => x.id === cid); if (c) c.dailyCount = n;
+      await loadDaily(); pickDaily();
+      const lab = cb.closest(".panel").querySelectorAll(".eyebrow"); void lab;
+    }, "已更新任務池"));
     box.querySelectorAll("[data-spot]").forEach(s => s.onchange = () => run(async () => {
       await updateDoc(doc(db, "categories", s.dataset.spot), { spot: s.value });
       const c = cats.find(x => x.id === s.dataset.spot); if (c) c.spot = s.value;

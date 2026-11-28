@@ -8,12 +8,14 @@
      站上釣魚點按「拋竿」，浮標下沉時按「拉竿」就能釣魚；釣到的魚放進魚簍，到湖邊的魚販攤位（或選單的「魚簍」）賣成 coin。
    ・匹克球場：廣場東邊（court.js＋pickle.js）。走到告示牌選擇「找學員對戰」或「與 NPC 對打」。
    ・【新】水果合成遊戲庭：湖的北邊（fruity.js）。走進去按「開始玩」，每天 3 次免費，之後看廣告（指定分類的課程）。
+   ・【新】社區任務官 NPC「小喵」：中央廣場南側（npc.js）。頭上對話泡泡一句一句提醒每日任務（學習任務＋賺 coin 擴建家園），可直接前往指定任務頁。
    ・靠近的住戶才會建立 3D 模型，走遠會釋放，住戶多也不卡。 */
 import * as THREE from "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js";
 import { shade, vivid } from "./cat.js";
 import { Bld, MAT, MATG, buildCat, MODEL, ROOF, HW, HH, GY, buildMap, plantMesh, PLANTS, CAR_BY } from "./world.js";
 import { createCourt } from "./court.js";
 import { createFruity } from "./fruity.js";
+import { createNpc, NPC_STAND } from "./npc.js";
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const r1 = v => Math.round(v * 10) / 10;
@@ -163,6 +165,8 @@ export function createTown(o) {
   const courtReg = { solids: [], proxies: [], markers: [], labels: [] };
   // 水果合成遊戲庭（fruity.js，同樣只建立一次）
   let fruity = null, fruG = null; const fruReg = { solids: [], proxies: [], markers: [], labels: [] };
+  // 社區任務官 NPC（npc.js，同樣只建立一次；o.npc 由 game.js 提供）
+  let npc = null, npcG = null; const npcReg = { solids: [], proxies: [], markers: [], labels: [] };
   const mapCache = new Map();
   const mapFor = (tier, deco) => { const k = tier + "|" + deco; let m = mapCache.get(k); if (!m) { m = buildMap(tier, [], deco, true); mapCache.set(k, m); } return m; };
 
@@ -442,6 +446,13 @@ export function createTown(o) {
       fruReg.markers.forEach(a => addMarker(...a));
       fruReg.labels.forEach(([t, x, y, z]) => houseLabels.push({ el: mkLabel(t, "obj"), x, y, z }));
     }
+    /* 社區任務官 NPC：同上 */
+    if (npc) {
+      npcReg.solids.forEach(r => solids.push(r));
+      npcReg.proxies.forEach(a => proxy(...a));
+      npcReg.markers.forEach(a => addMarker(...a));
+      npcReg.labels.forEach(([t, x, y, z]) => houseLabels.push({ el: mkLabel(t, "obj"), x, y, z }));
+    }
 
     /* 住戶的庭院位置（沿著曲線街道，兩側交錯），以及停在路邊的車 */
     H.forEach((h, i) => {
@@ -485,7 +496,7 @@ export function createTown(o) {
     if (drv) { const nc = mineCars.find(cc => cc.idx === drv.c.idx && cc.id === drv.c.id); if (nc) drv.c = nc; else drv = null; }
     if (myAway) { const nc = mineCars.find(cc => cc.idx === myAway.c.idx && cc.id === myAway.c.id); if (nc) myAway.c = nc; else myAway = null; }
     solids.forEach(markAA);
-    inter = [doorOb, ...seats, screenOb, ...fishSpots, stallOb, ...mineCars.map(cc => cc.ob), court && court.ob, fruity && fruity.ob].filter(Boolean);
+    inter = [doorOb, ...seats, screenOb, ...fishSpots, stallOb, ...mineCars.map(cc => cc.ob), court && court.ob, fruity && fruity.ob, npc && npc.ob].filter(Boolean);
     if (!doorOb) doorOb = { home: 1, sx: PLAZA.x, sy: PLAZA.y + 70, fx: PLAZA.x, fz: PLAZA.y + 70 };
     if (!drv && blocked(pos.x, pos.y)) pos = { x: doorOb.sx, y: doorOb.sy };
     path = []; near = null; prompt();
@@ -511,6 +522,7 @@ export function createTown(o) {
   function info(b) {
     if (b.court) return court ? court.info(b) : null;
     if (b.fruity) return fruity ? fruity.info(b) : null;
+    if (b.npc) return npc ? npc.info(b) : null;
     if (b.home) return { name: "我的家", acts: [{ label: "回家", fn: () => o.enterHome() }] };
     if (b.seat) {
       if (sitting === b) { const sc = info(screenOb), acts = [{ label: "起身", fn: stand }]; if (sc) acts.push({ label: (sc.lock ? "申請進入：" : "投影幕：") + sc.name, fn: sc.acts[0].fn }); return { name: `座位 ${b.seat}・開會中`, acts }; }
@@ -759,6 +771,7 @@ export function createTown(o) {
       if (court.playing() && (fs || sitting || pendingSit)) { fs = null; sitting = null; pendingSit = null; prompt(); }
     }
     if (fruity) fruity.update(t, Date.now());
+    if (npc) npc.update(t, Date.now());
     if (Math.hypot(pos.x - PLAZA.x, pos.y - PLAZA.y) < 600) anims.forEach(f => f(t));
     if (Math.hypot(pos.x - LAKE.x, pos.y - LAKE.y) < 520) lakeAnims.forEach(f => f(t));
     wtex.offset.x = (t / 4000) % 1; wtex.offset.y = (t / 6000) % 1; ltex.offset.x = (t / 5200) % 1; ltex.offset.y = (t / 7400) % 1;
@@ -791,6 +804,7 @@ export function createTown(o) {
     if (name === "lake") return { x: LAKE.x + LAKE.rx + 52, y: 262 };
     if (name === "court") return { x: 1120, y: 218 };
     if (name === "fruity") return { x: 610, y: 150 };
+    if (name === "npc") return { x: NPC_STAND.x, y: NPC_STAND.y };
     const cc = myCar(); return cc ? { x: cc.home.x, y: cc.home.z } : { x: PLAZA.x, y: PLAZA.y + 70 };
   };
 
@@ -815,6 +829,18 @@ export function createTown(o) {
     getPos: () => pos
   });
 
+  /* 建立社區任務官 NPC（只建立一次；沒有 o.npc 時 createNpc 回傳 null） */
+  npcG = new THREE.Group(); scene.add(npcG);
+  npc = createNpc({
+    api: o.npc, root: npcG, solids: npcReg.solids, tagsEl: o.tagsEl,
+    proxy: (...a) => npcReg.proxies.push(a),
+    addMarker: (...a) => npcReg.markers.push(a),
+    label: (...a) => npcReg.labels.push(a),
+    getPos: () => pos,
+    project: (x, y, z) => { v3.set(x, y, z).project(cam); return { x: v3.x * 0.5 + 0.5, y: -v3.y * 0.5 + 0.5, vis: v3.z < 1 && Math.abs(v3.x) < 1.2 && Math.abs(v3.y) < 1.2 }; },
+    refreshPrompt: () => prompt()
+  });
+
   myEl = mkLabel(o.myName || "我", "who me");
   build();
   {
@@ -823,6 +849,7 @@ export function createTown(o) {
     else if (o.spawn === "lake") sp = { x: fishSpots[0].sx, y: fishSpots[0].sy };
     else if (o.spawn === "court") sp = { x: 1130, y: 218 };
     else if (o.spawn === "fruity") sp = { x: 610, y: 150 };
+    else if (o.spawn === "npc") sp = { x: NPC_STAND.x, y: NPC_STAND.y };
     else if (o.spawn === "car" && myCar()) sp = standNear(myCar());
     else sp = { x: doorOb.sx, y: doorOb.sy };
     pos = { x: sp.x, y: sp.y }; yaw = 0;
@@ -836,6 +863,7 @@ export function createTown(o) {
       cancelAnimationFrame(raf); raf = 0; ac.abort();
       if (court) { court.destroy(); court = null; } if (courtG) scene.remove(courtG); o.pickle?.destroy?.();
       if (fruity) { fruity.destroy(); fruity = null; } if (fruG) scene.remove(fruG);
+      if (npc) { npc.destroy(); npc = null; } if (npcG) scene.remove(npcG);
       peers.forEach(e => { if (e.rig) { scene.remove(e.rig.root); free3(e.rig.root); } removeCar(e); if (e.rod) { scene.remove(e.rod); freeRod(e.rod); } e.el.remove(); }); peers.clear();
       fx.forEach(f => { scene.remove(f.m); free3(f.m); }); fx = [];
       if (myRod) { scene.remove(myRod); freeRod(myRod); }
@@ -850,6 +878,7 @@ export function createTown(o) {
       else if (name === "lake") walkTo(fishSpots[0].sx, fishSpots[0].sy);
       else if (name === "court") walkTo(1148, 218);
       else if (name === "fruity") walkTo(610, 150);
+      else if (name === "npc") walkTo(NPC_STAND.x, NPC_STAND.y);
       else if (name === "car" && myCar()) { const p = standNear(myCar()); walkTo(p.x, p.y); }
       else walkTo(doorOb.sx, doorOb.sy);
     }

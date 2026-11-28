@@ -1,3 +1,4 @@
+import { createPickle } from "./pickle.js";
 import { doc, getDoc, setDoc, addDoc, updateDoc, deleteDoc, collection, getDocs, query, where, serverTimestamp, increment, onSnapshot,writeBatch } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
 import { createWorld, drawChar, drawPlant, drawCarPreview, PLANTS, PLANT_BY, SLOTS, PLOT_COUNT, CARS, CAR_BY } from "./world.js";
 import { createTown } from "./town.js";
@@ -171,6 +172,13 @@ export function onNote(id, content) {
   state.noteAwarded[id] = true; ensureDay(); state.day.notes++; dirty = true;
   award(5, "寫下學習筆記");
 }
+function pickleReward(kind) {
+  if (!state) return 0; ensureDay();
+  const n = Math.min(kind === "pvp" ? 30 : 15, 100 - (state.day.pkCoins | 0));
+  if (n <= 0) return 0;
+  state.day.pkCoins = (state.day.pkCoins | 0) + n; dirty = true; award(n, "匹克球獲勝"); return n;
+}
+
 // 每播放 60 秒 +1 coin，每天最多 30
 export function listenTick() {
   if (!state) return;

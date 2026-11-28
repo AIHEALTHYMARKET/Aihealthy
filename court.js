@@ -147,6 +147,7 @@ export function createCourt(ctx) {
     const near = !me && v && Math.hypot(pp.x - CX, pp.y - CZ) < 170;
     setV(hud, !!(v && (me || near)));
     if (!v || !(me || near)) return;
+     hud.classList.toggle("pk-spec", !me);
     setT(E.pa, (v.sv === 1 && v.ph !== "end" ? "● " : "") + (v.a.name || "")); setT(E.pb, (v.b.name || "等待中") + (v.sv === 2 && v.ph !== "end" ? " ●" : ""));
     setT(E.sa, String(v.a.score)); setT(E.sb, String(v.b.score));
     let info = "", btn = "", btnOn = false, sec = "", bar = false;

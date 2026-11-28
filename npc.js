@@ -1,0 +1,157 @@
+/* ═════════ 社區任務官 NPC（住宅區中央廣場）═════════
+   ・站在廣場南側，頭上有「！」（今日任務還沒完成）或「✓」（已完成）標記。
+   ・走近會冒出短句泡泡；走到她面前按「聊聊今日任務」→ 一句一句出現在頭上的對話泡泡（打字效果），
+     按「繼續」看下一句（也可以直接點泡泡），最後一句可選擇直接前往：學習任務／房子裝潢／任務清單／遊戲庭。
+   ・說話內容全部由 game.js 的 api.daily() 動態產生（今日學習任務、50 字筆記規則、無限玩獎勵、賺 coin 目標、裝潢進度）。
+   ctx: { api, root, solids, proxy, addMarker, label, getPos, project, tagsEl, refreshPrompt }
+   api: { daily(), goTask(id), openMenu(tab), goPlace(key) } */
+import * as THREE from "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js";
+import { Bld, buildCat } from "./world.js";
+
+export const NPC = { x: 800, z: 312 };
+export const NPC_STAND = { x: 800, y: 340 };
+const LOOK = {
+  skin: { id: "npc_q", breed: "ragdoll" }, fur: { id: "npc_qf", color: "#fbf6ee" }, hair: null,
+  outfit: { id: "npc_qo", kind: "suit", color: "#1e2c4a", color2: "#f6d365" }, acc: { id: "npc_qa", kind: "glasses" }
+};
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+
+function markTex(txt, bg) {
+  const cv = document.createElement("canvas"); cv.width = cv.height = 64; const x = cv.getContext("2d");
+  x.fillStyle = bg; x.beginPath(); x.arc(32, 32, 29, 0, 6.2832); x.fill(); x.lineWidth = 4; x.strokeStyle = "#ffffff"; x.stroke();
+  x.fillStyle = "#ffffff"; x.font = "900 40px sans-serif"; x.textAlign = "center"; x.textBaseline = "middle"; x.fillText(txt, 32, 35);
+  const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; return t;
+}
+function signTex() {
+  const cv = document.createElement("canvas"); cv.width = 256; cv.height = 96; const x = cv.getContext("2d");
+  x.fillStyle = "#17243a"; x.fillRect(0, 0, 256, 96); x.strokeStyle = "#f6d365"; x.lineWidth = 6; x.strokeRect(5, 5, 246, 86);
+  x.fillStyle = "#f6d365"; x.font = "bold 34px sans-serif"; x.textAlign = "center"; x.textBaseline = "middle"; x.fillText("📋 每日任務", 128, 40);
+  x.fillStyle = "#cfd7e3"; x.font = "bold 20px sans-serif"; x.fillText("學習 · 賺 coin · 擴建家園", 128, 74);
+  const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; return t;
+}
+
+export function createNpc(ctx) {
+  const api = ctx.api; if (!api) return null;
+  const g = new THREE.Group(); ctx.root.add(g);
+
+  /* ── 3D：小講台、告示牌、任務官貓咪、頭上標記 ── */
+  const pb = new Bld();
+  pb.cyl("#f6d365", 17, 1.4, NPC.x, 0, NPC.z); pb.cyl("#a3162f", 14, 1.6, NPC.x, 0, NPC.z);
+  pb.box("#6b4426", 2, 24, 2, NPC.x + 24, 0, NPC.z + 6); pb.box("#6b4426", 2, 24, 2, NPC.x + 42, 0, NPC.z + 6);
+  g.add(pb.mesh());
+  const board = new THREE.Mesh(new THREE.PlaneGeometry(26, 10), new THREE.MeshBasicMaterial({ map: signTex() })); board.position.set(NPC.x + 33, 24, NPC.z + 7.2); g.add(board);
+  const rig = buildCat(LOOK); rig.root.scale.setScalar(0.62); g.add(rig.root);
+  const exTex = markTex("!", "#e63950"), okTex = markTex("✓", "#2fae6a");
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: exTex, depthTest: false, transparent: true })); sp.scale.set(8, 8, 1); sp.renderOrder = 10; g.add(sp);
+  ctx.solids.push([NPC.x - 9, NPC.z - 8, NPC.x + 9, NPC.z + 8], [NPC.x + 22, NPC.z + 4, NPC.x + 44, NPC.z + 9]);
+
+  const ob = { npc: 1, sx: NPC_STAND.x, sy: NPC_STAND.y, fx: NPC.x, fz: NPC.z, h: 34, r: 34 };
+  ctx.proxy(ob, 26, 38, 26, NPC.x, 19, NPC.z); ctx.addMarker(ob, 32); ctx.label("📋 任務官 小喵", NPC.x, 38, NPC.z);
+
+  /* ── 對話泡泡（頭上）── */
+  const bub = document.createElement("div"); bub.className = "g-bubble hidden";
+  bub.innerHTML = `<span class="g-bs"></span><span class="g-br"></span><i class="g-bn">▶</i>`;
+  ctx.tagsEl.appendChild(bub);
+  const bs = bub.querySelector(".g-bs"), br = bub.querySelector(".g-br"), bn = bub.querySelector(".g-bn");
+  let shownKey = "", vis = false;
+  const setBubble = (chars, shown, arrow, tease) => {
+    const k = chars.length + ":" + shown + ":" + arrow + ":" + tease + ":" + chars[0] + chars[chars.length - 1];
+    if (k === shownKey) return; shownKey = k;
+    bs.textContent = chars.slice(0, shown).join(""); br.textContent = chars.slice(shown).join(""); bn.style.display = arrow ? "" : "none"; bub.classList.toggle("tease", !!tease);
+  };
+  const hide = () => { if (vis) { vis = false; bub.classList.add("hidden"); } };
+
+  /* ── 對話內容 ── */
+  function script() {
+    const d = api.daily(), L = [], h = new Date().getHours(), hi = h < 11 ? "早安" : h < 18 ? "午安" : "晚安";
+    L.push(`${hi}，${d.name}！我是社區任務官小喵 🐱`);
+    L.push("每天我都會提醒你今天要完成的事，一件一件來～");
+    L.push("📚 第一件事：今日學習任務");
+    if (!d.tasks.length) L.push(d.reason === "none" ? "管理員還沒有設定今天的學習任務，先做第二件事吧！" : d.reason === "off" ? "任務系統還沒啟用，請通知管理員更新設定。" : "你已經把指定的學習單元都學完了，今天沒有新任務，太厲害了！");
+    else {
+      d.tasks.forEach((t, i) => L.push(`${d.tasks.length > 1 ? `任務 ${i + 1}：` : ""}《${t.title}》（${t.cat}）${t.done ? " ✅ 已完成" : ""}`));
+      if (d.allDone) { L.push("學習任務全部完成了，你真棒！🎉"); L.push(d.unl ? "今天所有遊戲都可以無限暢玩囉 🎮" : "遊戲的無限次數已經幫你解鎖囉 🎮"); }
+      else { L.push("怎麼算完成？學完單元後，在該單元的筆記寫下「超過 50 字」的心得。"); L.push("完成任務，就獎勵你：今天所有遊戲無限玩次數 🎮"); }
+    }
+    L.push("🏡 第二件事：賺 coin，擴建你的家！");
+    if (d.goal > 0) L.push(`今天已賺 ${d.earned} coin，目標 ${d.goal} coin${d.earned >= d.goal ? " ✅" : ""}`);
+    L.push("收成花園、湖邊釣魚賣魚、玩遊戲庭、完成學習單元，都能賺 coin。");
+    L.push(d.decoLv < d.decoMax ? `房子外觀裝潢 ${d.decoLv}/${d.decoMax}，下一個是「${d.decoNext}」！` : "房子外觀裝潢已經全部完成了，好漂亮！");
+    if (d.nextRank) L.push(`獎銜晉升時房子還會升級喔！下一個獎銜：${d.nextRank}`);
+    L.push("要現在出發嗎？");
+    return L;
+  }
+
+  let dlg = null;
+  const end = () => { dlg = null; shownKey = ""; hide(); ctx.refreshPrompt(); };
+  const setLine = () => { dlg.chars = Array.from(dlg.lines[dlg.i]); dlg.shown = 0; dlg.t0 = Date.now(); ctx.refreshPrompt(); };
+  const start = () => { dlg = { lines: script(), i: 0, chars: [], shown: 0, t0: 0 }; setLine(); };
+  const advance = () => {
+    if (!dlg) return;
+    if (dlg.shown < dlg.chars.length) { dlg.shown = dlg.chars.length; ctx.refreshPrompt(); return; }
+    if (dlg.i < dlg.lines.length - 1) { dlg.i++; setLine(); }
+  };
+  const skip = () => { if (!dlg) return; dlg.i = dlg.lines.length - 1; setLine(); };
+  bub.addEventListener("click", () => { if (dlg) advance(); });
+
+  function choices() {
+    const d = api.daily(), todo = d.tasks.filter(t => !t.done), acts = [];
+    if (todo.length) acts.push({ label: todo.length === 1 ? "📚 去學習任務" : "📚 學習任務", fn: () => { end(); todo.length === 1 ? api.goTask(todo[0].id) : api.openMenu("daily"); } });
+    acts.push({ label: "🏡 擴建房子", fn: () => { end(); api.openMenu("deco"); } });
+    if (d.unl) acts.push({ label: "🍉 去遊戲庭", fn: () => { end(); api.goPlace("fruity"); } });
+    acts.push({ label: "📋 任務清單", fn: () => { end(); api.openMenu("daily"); } });
+    acts.push({ label: "稍後再說", fn: end });
+    return acts;
+  }
+
+  /* ── 每幀更新 ── */
+  let lastSt = 0, st = null, yaw = 0;
+  const teaseLines = () => {
+    if (!st) return ["嗨～"];
+    if (st.allDone) return ["🎉 今日學習任務全部完成！", "遊戲今天無限玩～"];
+    if (st.tasks.length) return ["📋 今天的學習任務還沒完成喔～", "寫下超過 50 字的筆記，遊戲就能無限玩！", "來找我領任務吧！"];
+    return ["今天也要賺 coin 擴建家園喔！", "來找我聊聊今日任務～"];
+  };
+  function update(t, now) {
+    const p = ctx.getPos(), d = Math.hypot(p.x - NPC.x, p.y - NPC.z);
+    // 面向玩家、待機動畫
+    let ty = d < 220 ? Math.atan2(p.x - NPC.x, p.y - NPC.z) : 0, dy = ty - yaw; while (dy > Math.PI) dy -= 2 * Math.PI; while (dy < -Math.PI) dy += 2 * Math.PI; yaw += dy * 0.15;
+    rig.update(t, false, false); rig.root.position.set(NPC.x, 1.6, NPC.z); rig.root.rotation.y = yaw;
+    // 頭上標記（每 0.8 秒更新一次狀態）
+    if (now - lastSt > 800) {
+      lastSt = now; try { st = api.daily(); } catch (_) { st = null; }
+      if (st) { const show = st.tasks.length > 0; sp.visible = show; sp.material.map = st.allDone ? okTex : exTex; sp.material.needsUpdate = true; }
+    }
+    sp.position.set(NPC.x, 29 + Math.sin(t / 260) * 1.6, NPC.z);
+    // 離太遠就結束對話
+    if (dlg && d > 90) end();
+    // 打字效果
+    if (dlg) {
+      const n = dlg.chars.length, want = Math.min(n, Math.floor((now - dlg.t0) / 30));
+      if (want !== dlg.shown) { dlg.shown = want; if (want >= n) ctx.refreshPrompt(); }
+    }
+    // 泡泡內容與位置
+    let show = false;
+    if (dlg) { setBubble(dlg.chars, dlg.shown, dlg.shown >= dlg.chars.length && dlg.i < dlg.lines.length - 1, false); show = true; }
+    else if (d < 190 && st) { const L = teaseLines(), line = L[Math.floor(now / 4500) % L.length]; setBubble(Array.from(line), line.length, false, true); show = true; }
+    if (show) {
+      const pr = ctx.project(NPC.x, 46, NPC.z);
+      if (pr.vis) { bub.style.left = clamp(pr.x, 0.33, 0.67) * 100 + "%"; bub.style.top = Math.max(pr.y, 0.3) * 100 + "%"; if (!vis) { vis = true; bub.classList.remove("hidden"); } }
+      else hide();
+    } else hide();
+  }
+
+  return {
+    ob, update,
+    info() {
+      if (!dlg) return { name: "📋 社區任務官 小喵", acts: [{ label: "💬 聊聊今日任務", fn: start }] };
+      const last = dlg.i >= dlg.lines.length - 1, typed = dlg.shown >= dlg.chars.length;
+      if (!last || !typed) return { name: "📋 任務官 小喵", acts: last ? [{ label: "繼續 ▶", fn: advance }] : [{ label: "繼續 ▶", fn: advance }, { label: "跳過", fn: skip }] };
+      return { name: "📋 要出發嗎？", acts: choices() };
+    },
+    destroy() {
+      bub.remove(); ctx.root.remove(g);
+      g.traverse(x => { x.geometry?.dispose?.(); const m = x.material; if (m && m.map) m.map.dispose?.(); });
+    }
+  };
+}

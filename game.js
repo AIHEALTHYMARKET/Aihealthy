@@ -261,7 +261,8 @@ function ensureStage() {
 <div class="g-rot"><button type="button" data-rot="-1" aria-label="向左轉">⟲</button><button type="button" id="gCompass" aria-label="回到預設視角"><i>▲</i></button><button type="button" data-rot="1" aria-label="向右轉">⟳</button></div>
 <button type="button" class="g-menubtn" id="gMenuBtn">☰ 選單</button>
 <div id="gPrompt" class="g-prompt hidden"></div>
-<div class="g-goto"><button type="button" data-go="town">🏘 住宅區</button><button type="button" data-go="house">🏠 我的家</button><button type="button" data-go="garden">🌷 花園</button><button type="button" data-go="meeting">🏛 會議室</button><button type="button" data-go="lake">🎣 湖畔</button><button type="button" data-go="car">🚗 我的車</button></div>
+<div class="g-goto"><button type="button" data-go="town">🏘 住宅區</button><button type="button" data-go="house">🏠 我的家</button><button type="button" data-go="garden">🌷 花園</button><button type="button" data-go="meeting">🏛 會議室</button><button type="button" data-go="lake"><button type="button" data-go="court">🏓 球場</button>
+🎣 湖畔</button><button type="button" data-go="car">🚗 我的車</button></div>
 <div id="gSheet" class="g-sheet hidden"></div>
 <div id="gMenu" class="g-menu hidden"><div class="g-menu-head"><b>🏡 我的家園</b><button type="button" id="gMenuX" aria-label="關閉選單">×</button></div><div class="g-menu-body"><div id="gPanel"></div><div class="game-rank"><div class="bar"><i id="gRankBar"></i></div><span id="gNext"></span></div></div></div>
 <div id="gDlg" class="g-dlg hidden"></div>

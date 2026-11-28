@@ -50,8 +50,9 @@ service cloud.firestore {
     }
 
     // 學員自己寫入遊戲存檔時：欄位限定、coin 不可為負、已領的晉升獎勵不能超過管理員設定的獎銜
+    // 【新增】quest：每日任務進度（map），例如 { d:"2026-11-29", ids:[...], done:{lessonId:true}, unl:true }
     function validGameState(uid) {
-      return request.resource.data.keys().hasOnly(["coins", "totalEarned", "streak", "lastLogin", "rankClaimed", "owned", "equipped", "lessonAwarded", "noteAwarded", "day", "updatedAt", "water", "waterAt", "garden", "deco", "decoUsed"])
+      return request.resource.data.keys().hasOnly(["coins", "totalEarned", "streak", "lastLogin", "rankClaimed", "owned", "equipped", "lessonAwarded", "noteAwarded", "day", "updatedAt", "water", "waterAt", "garden", "deco", "decoUsed", "quest"])
         && request.resource.data.coins is number
         && request.resource.data.coins >= 0
         && request.resource.data.get('rankClaimed', 0) <= rankOf(uid)
@@ -65,7 +66,10 @@ service cloud.firestore {
         && request.resource.data.get('deco', 0) is int
         && request.resource.data.get('deco', 0) >= 0
         && request.resource.data.get('deco', 0) <= 6
-        && request.resource.data.get('decoUsed', {}) is map;
+        && request.resource.data.get('decoUsed', {}) is map
+        // 每日進度與每日任務紀錄必須是 map
+        && request.resource.data.get('day', {}) is map
+        && request.resource.data.get('quest', {}) is map;
     }
 
     // ───────── 會員資料 ─────────
@@ -101,6 +105,7 @@ service cloud.firestore {
       }
 
       // 個人筆記：只有本人能讀寫；內容必須是文字且不超過 20000 字元
+      // （每日任務要求「超過 50 字」由前端判斷；規則端只負責型別與上限）
       match /notes/{noteId} {
         allow read, delete: if signedIn() && request.auth.uid == uid;
         allow create, update: if signedIn() && request.auth.uid == uid
@@ -208,6 +213,30 @@ service cloud.firestore {
       allow update, delete: if isAdmin();
     }
 
+    // ───────── 每日任務設定（社區任務官 NPC 的任務內容，由管理員在後台設定） ─────────
+    // 文件固定為 dailyQuests/config：
+    //   tasks  : 任務候選清單（list，每筆 { lessonId, title, categoryId, cat }，最多 60 筆）
+    //   pick   : 每天抽幾個學習單元（1～5）；已 100% 完成的單元由前端排除，不會重複派給學員
+    //   goal   : 每日賺 coin 目標（0～100000，0＝不顯示目標）
+    //   active : 是否啟用（false＝今天沒有學習任務）
+    // 學員只讀；只有管理員能寫。
+    match /dailyQuests/{questId} {
+      allow read: if signedIn();
+      allow create, update: if isAdmin()
+        && questId == "config"
+        && request.resource.data.keys().hasOnly(["tasks", "pick", "goal", "active", "updatedAt"])
+        && request.resource.data.tasks is list
+        && request.resource.data.tasks.size() <= 60
+        && request.resource.data.pick is int
+        && request.resource.data.pick >= 1
+        && request.resource.data.pick <= 5
+        && request.resource.data.goal is int
+        && request.resource.data.goal >= 0
+        && request.resource.data.goal <= 100000
+        && request.resource.data.get('active', true) is bool;
+      allow delete: if isAdmin();
+    }
+
     // ───────── 網站設定（品牌 Logo） ─────────
     // Logo 要顯示在登入頁，所以未登入也要能讀；只有管理員能寫，且只能是兩張不太大的圖片字串。
     match /settings/{settingId} {
@@ -221,7 +250,7 @@ service cloud.firestore {
     }
 
     // ───────── 住宅區：住戶與在線位置 ─────────
-        match /presence/{uid} {
+    match /presence/{uid} {
       allow read: if signedIn();
       allow create, update: if signedIn() && request.auth.uid == uid
         && request.resource.data.keys().hasOnly(["name","tier","deco","cars","cs","look","x","y","tx","ty","yaw","mode","seat","t","joined"])

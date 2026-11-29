@@ -879,7 +879,8 @@ export function createTown(o) {
       if (u >= 1) { scene.remove(f.m); free3(f.m); fx.splice(i, 1); continue; }
       f.m.position.set(f.a[0] + (pos.x - f.a[0]) * u, ev + 2 + 16 * Math.sin(Math.PI * u), f.a[1] + (pos.y - f.a[1]) * u); f.m.rotation.set(0, Math.atan2(-(pos.y - f.a[1]), pos.x - f.a[0]), u * 7);
     }
-    syncPeers(dt, t); syncCars();
+    syncPeers(dt, t); syncCars();    for (const e of peers.values()) { const p = !inVenue || pinV(e.pos.x, e.pos.y); if (e.rig) e.rig.root.visible = p; if (e.car) e.car.visible = p; if (!p) { if (e.rod) e.rod.visible = false; e.el.style.display = "none"; } }
+
     // 匹克球場：球、球拍、NPC、場邊計分板與比賽介面（court 的 now 要用 Date.now()，與 pickle.js 的時間基準相同）
     if (court) {
       court.update(t, Date.now());
@@ -910,9 +911,10 @@ export function createTown(o) {
       let show = !drv && !!info(ob);
       if (show && ob.fishspot) show = !(fs && fs.spot === ob) && Math.hypot(pos.x - ob.fx, pos.y - ob.fz) < 260;
       if (show && ob.cin && ob.seat) show = !sitting && Math.hypot(pos.x - ob.fx, pos.y - ob.fz) < 130;   // 電影院的 20 個座位箭頭：走近才顯示
-      m.visible = show; if (show) m.position.set(ob.fx, top + bn + elev(ob.fx, ob.fz), ob.fz);
+     if (show && inVenue) show = pinV(ob.fx, ob.fz);
+       m.visible = show; if (show) m.position.set(ob.fx, top + bn + elev(ob.fx, ob.fz), ob.fz);
     }
-    for (const l of houseLabels) place(l.el, l.x, l.y, l.z, Math.hypot(pos.x - l.x, pos.y - l.z) < 380);
+    for (const l of houseLabels) place(l.el, l.x, l.y, l.z, Math.hypot(pos.x - l.x, pos.y - l.z) < 380 && (!inVenue || pinV(l.x, l.z)));
     if (myEl) place(myEl, pos.x, (drv ? 24 : 21) + ev, pos.y);
     if (compass) compass.firstElementChild.style.transform = `rotate(${ang}rad)`;
     wxFx.update(dt, cam, !!fpv); lamps.update(wxFx.lamp(), pos.x, pos.y);

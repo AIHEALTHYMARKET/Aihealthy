@@ -1,157 +1,168 @@
 /* ═════════ 場館音樂（住宅區）═════════
-   ・管理員在「遊戲管理 → 🎵 場館音樂」替每個場館貼上音樂連結（可貼多首，會依序播放，整份清單自動循環）。
-   ・場館：住宅區（全區預設）、中央廣場・公共會議室、湖畔、匹克球場、水果遊戲庭、皇家電影院（大廳）。
-     某個場館沒有設定音樂時，會沿用「住宅區（全區預設）」的音樂；走到有自己音樂的場館時會淡出、淡入換歌，
-     兩邊用的是同一份清單就不會中斷。
-   ・音樂來源：YouTube 連結，或 https 開頭的 .mp3／.m4a／.aac／.ogg／.wav 直連網址。
-   ・坐在電影院座位上看電影（第一人稱）時音樂會自動淡出暫停；離開遊戲畫面、切到別的分頁也會暫停。
-   ・瀏覽器若擋下自動播放，畫面左下角的按鈕會變成「🎵 點一下播放」；平常按鈕是 🔊／🔇 開關（記在本機）。
-   ctx: { api, button, canvas }   api: { tracks()→[{id,zone,title,src,t}], reload() } */
+   ・管理員在後台「遊戲管理 → 場館音樂」替每個場館貼音樂連結（YouTube 或 https 音檔），存在 Firestore townMusic。
+   ・學員走進哪個場館，就播放那個場館的清單，並「自動循環」：一首接一首，整份清單播完再從頭開始。
+     場館沒有設定音樂時，沿用「住宅區（全區預設）」的音樂；走到有自己音樂的場館，舊歌淡出、新歌淡入。
+   ・場館：town 住宅區全區預設／plaza 中央廣場與公共會議室／lake 湖畔／court 匹克球場／fruity 水果遊戲庭／cinema 皇家電影院。
+   ・在電影院座位上看電影（第一人稱）時背景音樂自動暫停；切到別的分頁、離開遊戲畫面也會暫停。
+   ・左下角的 🔊 按鈕（#gMusic）可以開關（記在這台裝置）；瀏覽器擋住自動播放時會變成黃色「🎵 點一下播放音樂」，
+     點按鈕、或在畫面上任何地方點一下就會開始播。
+   用法：const m = createMusic({ api: { tracks(), reload() }, btn: 按鈕元素 });
+         每幀 m.update(場館代碼, 是否要安靜)；離開遊戲畫面 m.suspend()／回來 m.resume()；結束 m.destroy() */
 import { parseYoutube } from "./helpers.js";
 
 export const MUSIC_ZONES = [
   ["town", "🏘 住宅區（全區預設）"],
   ["plaza", "🏛 中央廣場・公共會議室"],
-  ["lake", "🎣 湖畔釣魚區"],
+  ["lake", "🎣 湖畔"],
   ["court", "🏓 匹克球場"],
-  ["fruity", "🍉 水果遊戲庭"],
-  ["cinema", "🎬 皇家電影院（大廳）"]
+  ["fruity", "🍉 水果合成遊戲庭"],
+  ["cinema", "🎬 皇家電影院"]
 ];
 export const MUSIC_ZONE_KEYS = MUSIC_ZONES.map(z => z[0]);
-export const MUSIC_VOL = 0.45;   // 背景音樂音量（0～1）
 
-/* 管理員貼上的連結 → { src }；不支援的回傳 null */
+const AUDIO_RE = /^https:\/\/\S+\.(mp3|m4a|aac|ogg|oga|opus|wav|flac)(\?\S*)?$/i;
+/* 管理員貼上的連結 → { type, src }；不支援的回傳 null（src 就是存進 Firestore 的字串） */
 export function parseMusicLink(v) {
   v = String(v || "").trim(); if (!v) return null;
-  if (/^https:\/\/\S+\.(mp3|m4a|aac|ogg|oga|wav|opus|webm)(\?\S*)?$/i.test(v)) return { src: v };
-  const y = parseYoutube(v); if (y) return { src: "yt:" + y };
+  if (AUDIO_RE.test(v)) return { type: "file", url: v, src: v };
+  const y = parseYoutube(v); if (y) return { type: "yt", yt: y, src: "yt:" + y };
   return null;
 }
-export const musicTitleOf = src => {
-  if (String(src).startsWith("yt:")) return "YouTube 音樂";
-  try { return decodeURIComponent(String(src).split("?")[0].split("/").pop()) || "音樂"; } catch (_) { return "音樂"; }
-};
+/* 沒填曲名時的預設名稱 */
+export function musicTitleOf(src) {
+  src = String(src || "");
+  if (src.startsWith("yt:")) return "YouTube 音樂 " + src.slice(3);
+  try { const n = decodeURIComponent(new URL(src).pathname.split("/").pop() || "").replace(/\.[a-z0-9]+$/i, ""); return n.slice(0, 60) || "音樂"; } catch (_) { return "音樂"; }
+}
 
-export function createMusic(ctx) {
-  const api = ctx.api; if (!api) return null;
-  const btn = ctx.button, cv = ctx.canvas, PREF = "unfinished.music.off";
-  let on = true; try { on = localStorage.getItem(PREF) !== "1"; } catch (_) { /* 忽略 */ }
-  let zone = "town", duck = false, dead = false;
-  let curKey = "", list = [], idx = 0, started = false, paused = false, blocked = false, gaveUp = false, fails = 0, gain = 0, active = "", chk = 0;
-  let lastT = performance.now(), reloadT = performance.now();
-  let aud = null, yt = null, ytReady = false, ytHost = null, ytWant = "", ytTimer = 0;
+const OFF_KEY = "unfinished.music.off", MASTER = 0.5, FADE_MS = 1200, TICK = 60;
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const asTrack = s => { const src = String(s.src || ""); return src.startsWith("yt:") ? { type: "yt", id: src.slice(3) } : /^https:\/\//.test(src) ? { type: "file", url: src } : null; };
+const whenYT = fn => { if (window.YT && window.YT.Player) fn(); else setTimeout(() => whenYT(fn), 400); };
 
-  // 這個場館現在該播的清單：有自己的就用自己的，沒有就用住宅區全區預設
-  const listFor = z => {
-    const all = api.tracks() || [], pick = k => all.filter(s => s.zone === k && s.src), mine = pick(z);
-    return mine.length ? mine : pick("town");
-  };
-  const applyVol = () => {
-    const v = Math.max(0, Math.min(1, gain * MUSIC_VOL));
-    if (aud) aud.volume = v;
-    if (yt && ytReady) { try { yt.setVolume(Math.round(v * 100)); } catch (_) { /* 忽略 */ } }
-  };
-  const stopAud = () => { if (!aud) return; try { aud.pause(); aud.removeAttribute("src"); aud.load(); } catch (_) { /* 忽略 */ } };
-  const stopYT = () => { ytWant = ""; if (yt && ytReady) { try { yt.stopVideo(); } catch (_) { /* 忽略 */ } } };
-  const stopAll = () => { stopAud(); stopYT(); active = ""; chk = 0; };
-  const pausePl = () => { try { if (active === "a" && aud) aud.pause(); if (active === "y" && yt && ytReady) yt.pauseVideo(); } catch (_) { /* 忽略 */ } };
-  const resumePl = () => {
-    try {
-      if (active === "a" && aud) { const p = aud.play(); if (p && p.catch) p.catch(e => { if (e && e.name === "NotAllowedError") blocked = true; }); }
-      if (active === "y" && yt && ytReady) yt.playVideo();
-    } catch (_) { /* 忽略 */ }
-  };
-  function next() { if (!list.length) return; idx = (idx + 1) % list.length; playTrack(list[idx]); }
-  function fail() {                                   // 這首放不出來（連結失效、禁止嵌入…）：跳下一首；整份清單都失敗就放棄，直到清單改變
-    if (++fails >= Math.max(1, list.length)) { gaveUp = true; stopAll(); started = false; return; }
-    next();
+export function createMusic(o) {
+  const api = o.api, btn = o.btn || null;
+  if (!api) { if (btn) btn.classList.add("hidden"); return null; }
+
+  let userOff = false; try { userOff = localStorage.getItem(OFF_KEY) === "1"; } catch (_) { /* 忽略 */ }
+  let susp = false, silent = false, blocked = false, retryAt = 0, fails = 0, destroyed = false;
+  let zoneNow = "", zoneCand = "", zoneSince = 0, lastSync = 0, btnState = "";
+  const ix = {}, plist = [];                 // ix＝每個場館目前播到第幾首
+  let cur = null, lastArr = null, byZone = {}, holder = null;
+
+  /* 曲目：依場館分組（game.js 已依加入順序排好；陣列內容沒變時不會換參考） */
+  function tracks(zone) {
+    const arr = api.tracks();
+    if (arr !== lastArr) { lastArr = arr; byZone = {}; for (const s of arr || []) { const t = asTrack(s); if (t) (byZone[s.zone] ||= []).push({ id: s.id, title: s.title, ...t }); } }
+    return byZone[zone] || [];
   }
-  function ensureYT() {
-    if (yt || ytHost) return;
-    ytHost = document.createElement("div"); ytHost.style.cssText = "position:fixed;left:-400px;top:0;width:200px;height:200px;opacity:0;pointer-events:none;overflow:hidden";
-    const inner = document.createElement("div"); ytHost.appendChild(inner); document.body.appendChild(ytHost);
-    const boot = () => {
-      if (dead) return;
-      if (!(window.YT && window.YT.Player)) { ytTimer = setTimeout(boot, 400); return; }
-      yt = new window.YT.Player(inner, {
-        width: 200, height: 200, videoId: ytWant || undefined,
-        playerVars: { autoplay: 1, controls: 0, disablekb: 1, fs: 0, modestbranding: 1, playsinline: 1, rel: 0, iv_load_policy: 3, origin: location.origin },
+  const eff = () => tracks(zoneNow).length ? zoneNow : "town";      // 這個場館沒有自己的音樂 → 用全區預設
+  const hasAny = () => (api.tracks() || []).length > 0;
+
+  /* 播放器（看不見：YouTube 放在畫面外的小框裡） */
+  const hostEl = () => {
+    if (!holder) { holder = document.createElement("div"); holder.style.cssText = "position:fixed;left:-9999px;top:0;width:200px;height:200px;overflow:hidden;pointer-events:none"; document.body.appendChild(holder); }
+    const d = document.createElement("div"); holder.appendChild(d); return d;
+  };
+  function kick(pl) {                                                // 嘗試開始／繼續播放
+    try {
+      if (pl.a) { const r = pl.a.play(); if (r && r.catch) r.catch(e => { if (e && e.name === "NotAllowedError") { blocked = true; paintBtn(); } else bad(pl); }); }
+      else if (pl.p && pl.ready) { pl.p.playVideo(); }
+    } catch (_) { /* 忽略 */ }
+  }
+  function make(tr, zone) {
+    const pl = { tr, zone, vol: 0, goal: 1, playing: false, dead: false, ready: false, lastSet: -1 };
+    if (tr.type === "file") {
+      const a = pl.a = new Audio(); a.preload = "auto"; a.volume = 0; a.src = tr.url;
+      a.addEventListener("playing", () => { pl.playing = true; blocked = false; fails = 0; paintBtn(); });
+      a.addEventListener("ended", () => done(pl)); a.addEventListener("error", () => bad(pl));
+      kick(pl);
+    } else whenYT(() => {
+      if (pl.dead) return;
+      pl.el = hostEl();
+      pl.p = new YT.Player(pl.el, {
+        width: 200, height: 200, videoId: tr.id,
+        playerVars: { autoplay: 1, controls: 0, disablekb: 1, fs: 0, playsinline: 1, rel: 0, iv_load_policy: 3, origin: location.origin },
         events: {
-          onReady: () => { ytReady = true; applyVol(); if (active === "y" && ytWant) { try { yt.loadVideoById(ytWant); } catch (_) { /* 忽略 */ } } },
-          onStateChange: e => { if (e.data === 1) { blocked = false; fails = 0; } else if (e.data === 0 && active === "y") next(); },
-          onError: () => { if (active === "y") fail(); }
+          onReady: e => { pl.ready = true; try { e.target.setVolume(0); e.target.playVideo(); } catch (_) { /* 忽略 */ } setTimeout(() => { if (!pl.dead && !pl.playing) { blocked = true; paintBtn(); } }, 3500); },
+          onStateChange: e => { if (e.data === 1) { pl.playing = true; blocked = false; fails = 0; paintBtn(); } else if (e.data === 0) done(pl); },
+          onError: () => bad(pl)
         }
       });
-    };
-    boot();
+    });
+    return pl;
   }
-  function playTrack(t) {
-    if (!t) return; chk = Date.now() + 3500;
-    if (String(t.src).startsWith("yt:")) {
-      stopAud(); active = "y"; ytWant = t.src.slice(3); ensureYT();
-      if (ytReady) { try { yt.loadVideoById(ytWant); applyVol(); } catch (_) { fail(); } }
-    } else {
-      stopYT(); active = "a";
-      if (!aud) {
-        aud = new Audio(); aud.preload = "auto";
-        aud.addEventListener("ended", () => { if (active === "a") next(); });
-        aud.addEventListener("error", () => { if (active === "a" && aud.getAttribute("src")) fail(); });
-        aud.addEventListener("playing", () => { blocked = false; fails = 0; });
-      }
-      aud.loop = list.length === 1; aud.src = t.src; applyVol();
-      const p = aud.play(); if (p && p.catch) p.catch(e => { if (e && e.name === "NotAllowedError") blocked = true; });
-    }
+  function kill(pl) {
+    pl.dead = true;
+    try { if (pl.a) { pl.a.pause(); pl.a.removeAttribute("src"); pl.a.load(); } } catch (_) { /* 忽略 */ }
+    try { if (pl.p && pl.p.destroy) pl.p.destroy(); } catch (_) { /* 忽略 */ }
+    try { if (pl.el) pl.el.remove(); } catch (_) { /* 忽略 */ }
+    const i = plist.indexOf(pl); if (i >= 0) plist.splice(i, 1);
+  }
+  const retire = pl => { pl.goal = 0; };                              // 淡出，淡完由計時器收掉
+  function next(pl) { const n = Math.max(1, tracks(pl.zone).length); ix[pl.zone] = ((ix[pl.zone] || 0) + 1) % n; kill(pl); if (cur === pl) cur = null; }
+  const done = pl => { if (!pl.dead) next(pl); };                      // 播完 → 下一首（最後一首之後回到第一首＝循環）
+  function bad(pl) {                                                   // 壞掉（不能嵌入、網址失效…）→ 跳過；全部都壞就 30 秒後再試
+    if (pl.dead) return; fails++; const n = tracks(pl.zone).length;
+    retryAt = Date.now() + (fails >= n ? 30000 : 800); next(pl);
   }
 
-  function paint() {
+  /* 淡入淡出 */
+  const timer = setInterval(() => {
+    const step = TICK / FADE_MS;
+    for (const pl of plist.slice()) {
+      pl.vol += clamp(pl.goal - pl.vol, -step, step);
+      if (pl.goal === 0 && pl.vol <= 0.01) { kill(pl); continue; }
+      try {
+        if (pl.a) pl.a.volume = clamp(pl.vol * MASTER, 0, 1);
+        else if (pl.p && pl.ready && pl.p.setVolume) { const v = Math.round(pl.vol * MASTER * 100); if (v !== pl.lastSet) { pl.lastSet = v; pl.p.setVolume(v); } }
+      } catch (_) { /* 忽略 */ }
+    }
+  }, TICK);
+
+  /* 該播什麼：場館換了、曲目被刪了、被靜音了都在這裡處理 */
+  function sync() {
+    if (destroyed) return;
+    const z = eff(), tl = tracks(z);
+    const want = hasAny() && !userOff && !silent && !document.hidden && !susp && tl.length > 0;
+    if (cur && (!want || cur.zone !== z || !tl.some(t => t.id === cur.tr.id))) { retire(cur); cur = null; }
+    if (want && !cur && Date.now() >= retryAt) { ix[z] = (ix[z] || 0) % tl.length; cur = make(tl[ix[z]], z); plist.push(cur); }
+    paintBtn();
+  }
+  function paintBtn() {
     if (!btn) return;
-    const hide = !(api.tracks() || []).length;
-    if (btn._h !== hide) { btn._h = hide; btn.classList.toggle("hidden", hide); }
-    const txt = !on ? "🔇" : blocked ? "🎵 點一下播放" : "🔊";
-    if (btn._t !== txt) { btn._t = txt; btn.textContent = txt; btn.classList.toggle("off", !on); btn.classList.toggle("tap", on && blocked); }
-    const tt = on ? (list[idx] ? `音樂：${list[idx].title || "播放中"}（點一下關閉）` : "音樂（點一下關閉）") : "開啟音樂";
-    if (btn._tt !== tt) { btn._tt = tt; btn.title = tt; btn.setAttribute("aria-label", tt); }
+    const st = !hasAny() ? "hidden" : userOff ? "off" : blocked ? "tap" : "on";
+    if (st === btnState) return; btnState = st;
+    btn.classList.toggle("hidden", st === "hidden"); btn.classList.toggle("off", st === "off"); btn.classList.toggle("tap", st === "tap");
+    btn.textContent = st === "tap" ? "🎵 點一下播放音樂" : st === "off" ? "🔇" : "🔊";
+    btn.title = st === "off" ? "背景音樂：已關閉（點一下開啟）" : "背景音樂：開啟中（點一下關閉）";
   }
-  if (btn) btn.onclick = e => {
-    e.stopPropagation();
-    if (on && blocked) { blocked = false; resumePl(); chk = Date.now() + 3500; paint(); return; }     // 自動播放被擋：點一下就能播（這是使用者動作）
-    on = !on; try { localStorage.setItem(PREF, on ? "0" : "1"); } catch (_) { /* 忽略 */ }
-    if (on) { blocked = false; resumePl(); chk = Date.now() + 3500; }
-    paint();
+  const gesture = () => { if (blocked && cur && !cur.playing) kick(cur); };          // 第一次碰畫面就試著開始（瀏覽器要求要有使用者操作）
+  if (btn) btn.onclick = () => {
+    if (blocked && !userOff) { gesture(); return; }
+    userOff = !userOff; try { localStorage.setItem(OFF_KEY, userOff ? "1" : "0"); } catch (_) { /* 忽略 */ }
+    btnState = ""; sync(); if (!userOff && cur) kick(cur);
   };
-
-  function tick() {
-    if (dead) return;
-    const t = performance.now(), dt = Math.min(0.5, (t - lastT) / 1000); lastT = t;
-    const vis = !!cv.offsetParent && !document.hidden;
-    const L = listFor(zone), key = L.map(s => s.id).join(",");
-    let want = on && vis && !duck && !!key;
-    if (key !== curKey) {
-      if (started && gain > 0.02) want = false;                                  // 換場館／換清單：先淡出
-      else { curKey = key; list = L; idx = 0; fails = 0; gaveUp = false; stopAll(); started = false; paused = false; }
-    } else list = L;
-    if (want && list.length && !started && !gaveUp) { started = true; paused = false; playTrack(list[idx]); }
-    gain += Math.max(-dt / 0.8, Math.min(dt / 1.5, (want ? 1 : 0) - gain)); applyVol();
-    if (started) {
-      if (!want && gain <= 0.01 && !paused) { pausePl(); paused = true; chk = 0; }
-      else if (want && paused) { resumePl(); paused = false; chk = Date.now() + 3500; }
-    }
-    if (chk && want && Date.now() > chk) {                                       // 播放器沒有真的開始＝自動播放被瀏覽器擋住
-      chk = 0;
-      if (active === "y" && yt && ytReady) { try { const s = yt.getPlayerState(); if (s !== 1 && s !== 3) blocked = true; } catch (_) { /* 忽略 */ } }
-    }
-    if (vis && t - reloadT > 120000) { reloadT = t; try { api.reload && api.reload(); } catch (_) { /* 忽略 */ } }
-    paint();
-  }
-  const timer = setInterval(tick, 120); tick();
+  document.addEventListener("pointerdown", gesture, { passive: true });
+  const onVis = () => sync(); document.addEventListener("visibilitychange", onVis);
+  const reloadT = setInterval(() => { if (!susp && !document.hidden) { try { api.reload && api.reload(); } catch (_) { /* 忽略 */ } } }, 120000);
+  sync();
 
   return {
-    set(z, d) { zone = z || "town"; duck = !!d; },
+    /* 每幀呼叫：場館代碼（沒有的就當 town）、是否要安靜（例如坐在電影院座位上看電影） */
+    update(zone, sil) {
+      const now = Date.now(), changed = !!sil !== silent; silent = !!sil;
+      if (zone !== zoneCand) { zoneCand = zone; zoneSince = now; }
+      if (!zoneNow || (zone !== zoneNow && now - zoneSince > 1000)) zoneNow = zone;      // 站穩 1 秒才換歌，開車飛馳時不會一直切
+      if (changed || now - lastSync > 300) { lastSync = now; sync(); }
+    },
+    suspend() { susp = true; for (const pl of plist.slice()) kill(pl); cur = null; paintBtn(); },   // 離開遊戲畫面：立刻停
+    resume() { susp = false; sync(); },
     destroy() {
-      dead = true; clearInterval(timer); clearTimeout(ytTimer);
-      try { stopAll(); if (yt && yt.destroy) yt.destroy(); } catch (_) { /* 忽略 */ }
-      if (ytHost) ytHost.remove(); ytHost = null; yt = null; aud = null;
-      if (btn) { btn.onclick = null; btn.classList.add("hidden"); btn._h = btn._t = btn._tt = undefined; }
+      destroyed = true; clearInterval(timer); clearInterval(reloadT);
+      document.removeEventListener("pointerdown", gesture); document.removeEventListener("visibilitychange", onVis);
+      for (const pl of plist.slice()) kill(pl); cur = null; if (holder) holder.remove();
+      if (btn) { btn.onclick = null; btn.classList.add("hidden"); }
     }
   };
 }

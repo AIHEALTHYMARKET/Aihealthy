@@ -1,13 +1,15 @@
 /* ═════════ 路燈（住宅區）═════════
    ・天色變暗（夜晚、黃昏、下雨、雷雨、起霧）時自動點亮；天亮就熄滅。
    ・柔和的光：沒有一圈一圈的光圈。燈泡外有柔霧般的光暈；街道上鋪一條順著路面、邊緣漸層消失的暖色光帶，
-     廣場、球場、遊戲庭、任務官、湖邊用大範圍、中心最亮往外慢慢淡出的柔光；另外 8 盞真正的點光源跟著角色換到最近的路燈，
+     廣場、球場、遊戲庭、任務官、湖邊用大範圍、中心最亮往外慢慢淡出的柔光；另外 10 盞真正的點光源跟著角色換到最近的路燈，
      照亮房子、地面與路面，所以路、場地、建築都看得清楚。
+   ・夜間另外加一層冷色的「月光」環境補光（隨亮度 v 淡入淡出），讓遠處也看得到，但仍是夜晚的藍色調。
    ・用法：const L = createLamps(scene); L.setPoints([{x,z}]); L.setRoad([{x,z}]); L.setSpots([{x,z,r}]);
           每幀 L.update(亮度0~1, 焦點x, 焦點z); 結束 L.destroy() */
 import * as THREE from "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js";
 
-const CAP = 420, NL = 8, ROAD_W = 78;
+const CAP = 420, NL = 10, ROAD_W = 78;
+const MOON = 0.85;   // 夜間月光補光的最大強度（想更亮就調高、想更暗就調低）
 function softTex(kind) {
   const cv = document.createElement("canvas"); let x;
   if (kind === "radial") {
@@ -34,14 +36,16 @@ export function createLamps(scene) {
   const posts = new THREE.InstancedMesh(post, dark, CAP), arms = new THREE.InstancedMesh(arm, dark, CAP), heads = new THREE.InstancedMesh(head, bulb, CAP);
   for (const m of [posts, arms, heads]) { m.frustumCulled = false; m.count = 0; g.add(m); }
   const radial = softTex("radial"), strip = softTex("strip");
+  // 夜間月光：冷藍色的半球光，讓遠處的房子、地面也看得到
+  const moon = new THREE.HemisphereLight("#9db4f0", "#3b4668", 0); g.add(moon);
   // 燈泡外的柔霧光暈
-  const hg = new THREE.BufferGeometry(), haloMat = new THREE.PointsMaterial({ map: radial, color: "#ffd48a", size: 46, sizeAttenuation: true, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, fog: false });
+  const hg = new THREE.BufferGeometry(), haloMat = new THREE.PointsMaterial({ map: radial, color: "#ffd48a", size: 52, sizeAttenuation: true, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, fog: false });
   const halo = new THREE.Points(hg, haloMat); halo.frustumCulled = false; g.add(halo);
   // 街道光帶、場地柔光
   const sMat = new THREE.MeshBasicMaterial({ map: strip, color: "#ffd9a0", transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3, side: THREE.DoubleSide, fog: false });
   const spMat = new THREE.MeshBasicMaterial({ map: radial, color: "#ffd9a0", transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3, fog: false });
   let ribbon = null, spots = null, spGeo = null;
-  const lights = Array.from({ length: NL }, () => { const l = new THREE.PointLight("#ffd9a0", 0, 300, 1); g.add(l); return l; });
+  const lights = Array.from({ length: NL }, () => { const l = new THREE.PointLight("#ffd9a0", 0, 420, 1); g.add(l); return l; });
   let pts = [];
   const M = new THREE.Matrix4(), cOff = new THREE.Color("#7a7560"), cOn = new THREE.Color("#fff3b8");
 
@@ -75,7 +79,8 @@ export function createLamps(scene) {
   }
   function update(v, fx, fz) {
     v = Math.max(0, Math.min(1, v || 0));
-    bulb.color.copy(cOff).lerp(cOn, v); haloMat.opacity = 0.55 * v; sMat.opacity = 0.5 * v; spMat.opacity = 0.2 * v;
+    bulb.color.copy(cOff).lerp(cOn, v); haloMat.opacity = 0.7 * v; sMat.opacity = 0.62 * v; spMat.opacity = 0.32 * v;
+    moon.intensity = MOON * v;
     halo.visible = v > 0.01; if (ribbon) ribbon.visible = v > 0.01; if (spots) spots.visible = v > 0.01;
     if (v < 0.01 || !pts.length) { lights.forEach(l => { l.intensity = 0; }); return; }
     const best = [];
@@ -83,13 +88,13 @@ export function createLamps(scene) {
       const dx = pts[i].x - fx, dz = pts[i].z - fz, d = dx * dx + dz * dz;
       if (best.length < NL) { best.push({ i, d }); best.sort((a, b) => a.d - b.d); } else if (d < best[NL - 1].d) { best[NL - 1] = { i, d }; best.sort((a, b) => a.d - b.d); }
     }
-    lights.forEach((l, k) => { const b = best[k]; if (!b) { l.intensity = 0; return; } l.position.set(pts[b.i].x, 34, pts[b.i].z); l.intensity = 26 * v; });
+    lights.forEach((l, k) => { const b = best[k]; if (!b) { l.intensity = 0; return; } l.position.set(pts[b.i].x, 34, pts[b.i].z); l.intensity = 38 * v; });
   }
   return {
     setPoints, setRoad, setSpots, update,
     destroy() {
       scene.remove(g); [post, arm, head, hg].forEach(x => x.dispose()); [dark, bulb, haloMat, sMat, spMat, radial, strip].forEach(x => x.dispose());
-      [posts, arms, heads].forEach(m => m.dispose()); if (ribbon) ribbon.geometry.dispose(); if (spGeo) spGeo.dispose(); lights.forEach(l => l.dispose?.());
+      [posts, arms, heads].forEach(m => m.dispose()); if (ribbon) ribbon.geometry.dispose(); if (spGeo) spGeo.dispose(); lights.forEach(l => l.dispose?.()); moon.dispose?.();
     }
   };
 }

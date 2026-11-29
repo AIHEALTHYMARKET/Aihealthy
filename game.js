@@ -368,8 +368,8 @@ function paintHud() {
   if (!state || !$("gCoins")) return;
   $("gCoins").textContent = state.coins.toLocaleString();
   const nxt = RANKS[rank + 1];
-  $("gRank").textContent = RANKS[rank];
-  $("gStreak").textContent = state.streak ? `連續 ${state.streak} 天` : "";
+  if ($("gRank")) $("gRank").textContent = RANKS[rank];
+  if ($("gStreak")) $("gStreak").textContent = state.streak ? `連續 ${state.streak} 天` : "";
   if ($("gRankBar")) $("gRankBar").style.width = Math.round(rank / (RANKS.length - 1) * 100) + "%";
   if ($("gNext")) $("gNext").textContent = `房子：${SCENES[sceneOf(rank)].name}｜` + (nxt ? `下一個獎銜：${nxt}` : "已達最高獎銜");
 }
@@ -378,12 +378,13 @@ function popup(n) {
   const s = document.createElement("span"); s.className = "coin-pop"; s.textContent = "+" + n; st.appendChild(s); setTimeout(() => s.remove(), 1400);
 }
 // 直式舞台：HUD、旋轉鈕、選單、互動提示、確認視窗、提示訊息、轉場淡入淡出，全部放在畫面容器內
+// 左上角 HUD 只顯示：coin 金額＋所在位置（獎銜、連續天數、天氣、水桶都隱藏；元素保留但不顯示，程式其他地方才不會出錯）
 function ensureStage() {
   const st = document.querySelector("#view-game .game-stage"); if (!st || $("gView")) return;
   st.innerHTML = `<div class="g-view" id="gView">
 <canvas id="gCanvas" width="432" height="720"></canvas>
 <div id="gTags" class="g-tags"></div>
-<div class="g-hud"><span class="coin-pill"><i class="coin-dot"></i><b id="gCoins">0</b></span><span class="rank-pill" id="gRank">—</span><span class="streak-pill" id="gStreak"></span><div id="gWhere" class="g-where"></div><div id="gWx" class="g-water"></div><div id="gWater" class="g-water"></div></div>
+<div class="g-hud"><span class="coin-pill"><i class="coin-dot"></i><b id="gCoins">0</b></span><span class="rank-pill" id="gRank" style="display:none!important">—</span><span class="streak-pill" id="gStreak" style="display:none!important"></span><div id="gWhere" class="g-where"></div><div id="gWx" class="g-water" style="display:none!important"></div><div id="gWater" class="g-water" style="display:none!important"></div></div>
 <div class="g-rot"><button type="button" data-rot="-1" aria-label="向左轉">⟲</button><button type="button" id="gCompass" aria-label="回到預設視角"><i>▲</i></button><button type="button" data-rot="1" aria-label="向右轉">⟳</button></div>
 <button type="button" class="g-menubtn" id="gMenuBtn">☰ 選單</button>
 <button type="button" class="g-music hidden" id="gMusic" aria-label="音樂">🔊</button>

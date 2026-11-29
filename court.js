@@ -8,10 +8,10 @@
 import * as THREE from "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js";
 import { Bld, buildCat, MATG } from "./world.js";
 
-export const COURT = { cx: 1240, cz: 215, L: 120, W: 54 };
+export const COURT = { cx: 1800, cz: 470, L: 120, W: 54 };   // 住宅區東南側（離廣場、電影院都有一段距離）
 const { cx: CX, cz: CZ, L, W } = COURT;
 const FX0 = CX - L / 2 - 14, FX1 = CX + L / 2 + 14, FZ0 = CZ - W / 2 - 20, FZ1 = CZ + W / 2 + 20;   // 圍籬範圍
-const GATE = [CZ - 14, CZ + 14], KIT = 19, SIGN = { x: 1140, z: 236 }, EXIT = { x: 1148, y: 218 }, WATCH = { x: CX, y: FZ0 - 14 };
+const GATE = [CZ - 14, CZ + 14], KIT = 19, SIGN = { x: CX - 100, z: CZ + 21 }, EXIT = { x: CX - 92, y: CZ + 3 }, WATCH = { x: CX, y: FZ0 - 14 };
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const spotOf = s => ({ x: CX + (s === 1 ? -46 : 46), y: CZ, yaw: s === 1 ? Math.PI / 2 : -Math.PI / 2 });   // 1＝西側（面向東）、2＝東側（面向西）
 const NPC_LOOK = { skin: { id: "npc_b", breed: "british" }, fur: { id: "npc_f", color: "#f6f0e6" }, hair: null, outfit: { id: "npc_o", kind: "hoodie", color: "#3a6fd0", color2: "#2a4f9a" }, acc: { id: "npc_a", kind: "cap" } };

@@ -8,8 +8,8 @@
 import * as THREE from "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js";
 import { Bld, buildCat } from "./world.js";
 
-export const NPC = { x: 800, z: 312 };
-export const NPC_STAND = { x: 800, y: 340 };
+export const NPC = { x: 1100, z: 312 };
+export const NPC_STAND = { x: 1100, y: 340 };
 const LOOK = {
   skin: { id: "npc_q", breed: "ragdoll" }, fur: { id: "npc_qf", color: "#fbf6ee" }, hair: null,
   outfit: { id: "npc_qo", kind: "suit", color: "#1e2c4a", color2: "#f6d365" }, acc: { id: "npc_qa", kind: "glasses" }

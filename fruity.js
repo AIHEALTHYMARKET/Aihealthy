@@ -22,7 +22,7 @@ export const FRUITS = [
 const W = 300, H = 460, LINE = 100, GRAV = 1500, WIN_LV = FRUITS.length - 1;
 const PTS = [1, 3, 6, 10, 15, 21, 28, 36];
 const EMOJI_FONT = '"Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif';
-export const HALL = { cx: 610, cz: 75, w: 120, d: 90 };
+export const HALL = { cx: 360, cz: 610, w: 120, d: 90 };   // 住宅區西南側（離湖、廣場都有一段距離）
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const rollLv = () => { const r = Math.random() * 100; return r < 35 ? 0 : r < 65 ? 1 : r < 87 ? 2 : 3; };
 // 次數文字：無限玩時顯示「今日無限」，否則顯示剩幾次

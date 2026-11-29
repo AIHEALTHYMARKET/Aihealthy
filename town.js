@@ -6,17 +6,17 @@
      按「下車」把車停在原地（離家近就自動回到車位）。其他在線玩家也看得到你開車、停車。
    ・風景湖：廣場西邊有一座湖，湖上有一座可以走上去的小木橋，湖邊與橋上都有釣魚點。
      站上釣魚點按「拋竿」，浮標下沉時按「拉竿」就能釣魚；釣到的魚放進魚簍，到湖邊的魚販攤位（或選單的「魚簍」）賣成 coin。
-   ・匹克球場：廣場東邊（court.js＋pickle.js）。走到告示牌選擇「找學員對戰」或「與 NPC 對打」。
-   ・水果合成遊戲庭：湖的北邊（fruity.js）。走進去按「開始玩」，每天 3 次免費，之後看廣告（指定分類的課程）。
+   ・匹克球場：廣場東南方、離廣場約 650（court.js＋pickle.js）。走到告示牌選擇「找學員對戰」或「與 NPC 對打」。
+   ・水果合成遊戲庭：湖的西南方、廣場西南約 1000 遠（fruity.js）。走進去按「開始玩」，每天 3 次免費，之後看廣告（指定分類的課程）。
    ・社區任務官 NPC「小喵」：中央廣場南側（npc.js）。頭上對話泡泡一句一句提醒每日任務（學習任務＋賺 coin 擴建家園），可直接前往指定任務頁。
-   ・【新】皇家電影院：球場北邊（cinema.js）。宮殿外觀、20 個座位；場次由管理員在後台設定，時間到自動播放；
+   ・皇家電影院：廣場正東方、離廣場約 600（cinema.js）。宮殿外觀、20 個座位；場次由管理員在後台設定，時間到自動播放；
      坐下後切成第一人稱視角（看得到銀幕、牆面與前排椅背）。需要 game.js 提供 o.cinema = { shows(), now(), reload() }，沒有提供時不會建立電影院。
    ・靠近的住戶才會建立 3D 模型，走遠會釋放，住戶多也不卡。 */
 import * as THREE from "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js";
 import { shade, vivid } from "./cat.js";
 import { Bld, MAT, MATG, buildCat, MODEL, ROOF, HW, HH, GY, buildMap, plantMesh, PLANTS, CAR_BY } from "./world.js";
-import { createCourt } from "./court.js";
-import { createFruity } from "./fruity.js";
+import { createCourt, COURT } from "./court.js";
+import { createFruity, HALL } from "./fruity.js";
 import { createNpc, NPC_STAND } from "./npc.js";
 import { createCinema, cinemaElev, CIN, CIN_STAND } from "./cinema.js";
 import { createWeatherFx } from "./weather.js";
@@ -25,7 +25,7 @@ import { createLamps } from "./lamps.js";
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const r1 = v => Math.round(v * 10) / 10;
 /* 版面參數 */
-const TW = 1400;                       // 地圖寬
+const TW = 2200;                       // 地圖寬（場所拉開後加寬）
 const K = 0.45;                        // 每戶庭院相對於「自己的家」的縮放
 const Y0 = 140, Y1 = 760;              // 自己的家地圖中，庭院的北緣／南緣（南緣＝靠街道）
 const ZMAX = (Y1 - Y0) * K;            // 庭院深度
@@ -33,7 +33,7 @@ const LOT_HALF = 320 * K;              // 庭院半寬
 const PITCH = 390;                     // 兩戶沿街的間距
 const ROAD_HW = 32, EDGE = 44;         // 路面半寬、含人行道半寬
 const S_FIRST = 200;                   // 第一戶離廣場的路程
-const PLAZA = { x: 880, y: 210 }, PK = 0.8, PC = { x: 541, y: 82 }, RING_IN = 105, RING_OUT = 165;
+const PLAZA = { x: 1180, y: 210 }, PK = 0.8, PC = { x: 541, y: 82 }, RING_IN = 105, RING_OUT = 165;
 const CAT_S = 0.55, SPEED = 60, CS = 8, R_BODY = 4, BEAT = 10000;
 const SHOW_R = 900, DROP_R = 1300;     // 住戶庭院建立／釋放的距離
 /* 湖與小木橋（廣場西邊） */
@@ -400,12 +400,23 @@ export function createTown(o) {
     discAt(PLAZA.x, PLAZA.y, RING_IN, 0.05, "#cfc8b8");
     annulus(RING_IN, RING_OUT + 12, 0.06, "#d8d2c4"); annulus(RING_IN + 6, RING_OUT, 0.1, "#8e949e");
     discAt(end.x, end.y, 76, 0.06, "#d8d2c4"); discAt(end.x, end.y, 64, 0.1, "#8e949e"); discAt(end.x, end.y, 24, 0.14, "#78c45f");
-    // 通往匹克球場大門的小徑（廣場圓環 → 球場西側大門）
-    rb.quad("#d8c89a", [1040, 0.11, 202], [1166, 0.11, 202], [1166, 0.11, 228], [1040, 0.11, 228]);
-    // 通往水果遊戲庭的小徑（湖畔 → 遊戲庭大門）
-    rb.quad("#f0d9a5", [598, 0.11, 126], [622, 0.11, 126], [622, 0.11, 176], [598, 0.11, 176]);
-    // 通往皇家電影院大門的小徑（廣場圓環東北側 → 電影院門前石板）
-    rb.quad("#d8c89a", [1030, 0.11, 154], [1200, 0.11, 154], [1200, 0.11, 166], [1030, 0.11, 166]);
+    // 場所之間的小徑：廣場 → 電影院／匹克球場（東邊，共用一段幹道），廣場 → 水果遊戲庭（西北繞過魚販再往南）
+    const D45 = (RING_OUT + 3) * Math.SQRT1_2, TRAIL_X = PLAZA.x + 370, FRU_Z = HALL.cz + HALL.d / 2 + 30;
+    const trails = [
+      [[PLAZA.x + RING_OUT + 3, PLAZA.y], [TRAIL_X, PLAZA.y]],
+      [[TRAIL_X, PLAZA.y], [TRAIL_X, CIN_STAND.y + 4], [CIN.cx, CIN_STAND.y + 4]],
+      [[TRAIL_X, PLAZA.y], [TRAIL_X, COURT.cz], [COURT.cx - COURT.L / 2 - 14, COURT.cz]],
+      [[PLAZA.x - D45, PLAZA.y - D45], [PLAZA.x - D45 - 30, PLAZA.y - D45 - 30], [LAKE.x + 264, PLAZA.y - D45 - 30], [LAKE.x + 264, FRU_Z], [HALL.cx, FRU_Z]]
+    ];
+    const TW_ = 24, trailLamps = [];
+    trails.forEach(pts => {
+      for (let i = 0; i < pts.length - 1; i++) {
+        const a = pts[i], b = pts[i + 1], len = Math.hypot(b[0] - a[0], b[1] - a[1]), dx = (b[0] - a[0]) / len, dz = (b[1] - a[1]) / len, nx = -dz * TW_ / 2, nz = dx * TW_ / 2;
+        rb.quad("#d8c89a", [a[0] + nx, 0.11, a[1] + nz], [a[0] - nx, 0.11, a[1] - nz], [b[0] - nx, 0.11, b[1] - nz], [b[0] + nx, 0.11, b[1] + nz]);
+        if (i > 0) discAt(a[0], a[1], TW_ / 2, 0.11, "#d8c89a", 16);
+        for (let s = 50; s < len - 20; s += 130) { const side = trailLamps.length % 2 ? -1 : 1; trailLamps.push({ x: a[0] + dx * s - dz * side * (TW_ / 2 + 9), z: a[1] + dz * s + dx * side * (TW_ / 2 + 9) }); }
+      }
+    });
     worldG.add(rb.mesh(MAT, false));
     { const m = MODEL.tree.mk(S0, {}); m.position.set(end.x, 0, end.y); m.scale.setScalar(0.8); worldG.add(m); solids.push([end.x - 24, end.y - 24, end.x + 24, end.y + 24]); }
 
@@ -425,11 +436,12 @@ export function createTown(o) {
       const lp = [];
       for (let s = 50, k = 0; s < roadLen; s += 90, k++) { const P = at(s), th = heading(s), side = k % 2 ? -1 : 1; lp.push({ x: P.x - Math.sin(th) * side * 44, z: P.y + Math.cos(th) * side * 44 }); }
       for (let a = 0; a < 8; a++) { const t = a * Math.PI / 4 + Math.PI / 8; lp.push({ x: PLAZA.x + Math.cos(t) * 178, z: PLAZA.y + Math.sin(t) * 178 }); }
-      lp.push({ x: PLAZA.x, z: PLAZA.y - 10 }, { x: 770, z: 336 }, { x: 830, z: 336 });
-      [[1070, 168], [1318, 150], [1160, 282], [1320, 282], [535, 132], [685, 132], [610, 30], [590, 170], [590, 330], [290, 170], [290, 330], [440, 120], [440, 380]].forEach(([x, z]) => lp.push({ x, z }));
+      lp.push({ x: PLAZA.x, z: PLAZA.y - 10 }, { x: NPC_STAND.x - 30, z: 336 }, { x: NPC_STAND.x + 30, z: 336 });
+      trailLamps.forEach(p => lp.push(p));
+      [[CIN.cx - 116, 168], [CIN.cx + 132, 150], [COURT.cx - 80, COURT.cz + 67], [COURT.cx + 80, COURT.cz + 67], [HALL.cx - 75, HALL.cz + 57], [HALL.cx + 75, HALL.cz + 57], [HALL.cx, HALL.cz - 45], [590, 170], [590, 330], [290, 170], [290, 330], [440, 120], [440, 380]].forEach(([x, z]) => lp.push({ x, z }));
       lamps.setPoints(lp);
       lamps.setRoad(road.map(p => ({ x: p.x, z: p.y })));
-      lamps.setSpots([{ x: PLAZA.x, z: PLAZA.y, r: 250 }, { x: 1240, z: 215, r: 170 }, { x: CIN.cx, z: CIN.cz + 40, r: 190 }, { x: 610, z: 95, r: 150 }, { x: 800, z: 312, r: 110 }, { x: 436, z: 250, r: 210 }]);
+      lamps.setSpots([{ x: PLAZA.x, z: PLAZA.y, r: 250 }, { x: COURT.cx, z: COURT.cz, r: 170 }, { x: CIN.cx, z: CIN.cz + 40, r: 190 }, { x: HALL.cx, z: HALL.cz + 20, r: 150 }, { x: NPC_STAND.x, z: 312, r: 110 }, { x: 436, z: 250, r: 210 }]);
     }
 
     /* 廣場：公共會議室與周圍的樹（k===0 是東邊那棵，會擋住去球場的路，所以跳過） */
@@ -744,8 +756,8 @@ export function createTown(o) {
   }
   function areaOf(inPav) {
     if (pos.x > CIN.cx - CIN.w / 2 - 4 && pos.x < CIN.cx + CIN.w / 2 + 4 && pos.y > CIN.cz - CIN.d / 2 && pos.y < CIN.cz + CIN.d / 2 + 18) return "皇家電影院";
-    if (pos.x > 548 && pos.x < 672 && pos.y > 28 && pos.y < 124) return "水果遊戲庭";
-    if (pos.x > 1160 && pos.x < 1320 && pos.y > 165 && pos.y < 265) return "匹克球場";
+    if (Math.abs(pos.x - HALL.cx) < HALL.w / 2 + 2 && Math.abs(pos.y - HALL.cz - 1) < HALL.d / 2 + 3) return "水果遊戲庭";
+    if (Math.abs(pos.x - COURT.cx) < 80 && Math.abs(pos.y - COURT.cz) < 50) return "匹克球場";
     if (Math.hypot(pos.x - PLAZA.x, pos.y - PLAZA.y) < RING_OUT + 14) return inPav ? "公共會議室" : "中央廣場";
     const ex = (pos.x - LAKE.x) / (LAKE.rx + 60), ez = (pos.y - LAKE.y) / (LAKE.rz + 60); if (ex * ex + ez * ez < 1) return "湖畔";
     for (const l of lots) { const dx = pos.x - l.ax, dz = pos.y - l.az, lx = dx * l.cs - dz * l.sn, lz = dx * l.sn + dz * l.cs; if (Math.abs(lx) <= LOT_HALF && lz >= -5 && lz <= ZMAX) return l.mine ? "我的家" : (l.h.name || "住戶") + "的家"; }
@@ -853,8 +865,8 @@ export function createTown(o) {
   const carSpotFor = name => {
     if (name === "meeting") return { x: PLAZA.x, y: PLAZA.y + 70 };
     if (name === "lake") return { x: LAKE.x + LAKE.rx + 52, y: 262 };
-    if (name === "court") return { x: 1120, y: 218 };
-    if (name === "fruity") return { x: 610, y: 150 };
+    if (name === "court") return { x: COURT.cx - 120, y: COURT.cz + 3 };
+    if (name === "fruity") return { x: HALL.cx, y: HALL.cz + HALL.d / 2 + 30 };
     if (name === "cinema") return { x: CIN_STAND.x - 40, y: CIN_STAND.y + 4 };
     if (name === "npc") return { x: NPC_STAND.x, y: NPC_STAND.y };
     const cc = myCar(); return cc ? { x: cc.home.x, y: cc.home.z } : { x: PLAZA.x, y: PLAZA.y + 70 };
@@ -919,8 +931,8 @@ export function createTown(o) {
     let sp;
     if (o.spawn === "meeting") sp = { x: PLAZA.x, y: PLAZA.y + 70 };
     else if (o.spawn === "lake") sp = { x: fishSpots[0].sx, y: fishSpots[0].sy };
-    else if (o.spawn === "court") sp = { x: 1130, y: 218 };
-    else if (o.spawn === "fruity") sp = { x: 610, y: 150 };
+    else if (o.spawn === "court") sp = { x: COURT.cx - 110, y: COURT.cz + 3 };
+    else if (o.spawn === "fruity") sp = { x: HALL.cx, y: HALL.cz + HALL.d / 2 + 30 };
     else if (o.spawn === "cinema") sp = { x: CIN_STAND.x, y: CIN_STAND.y };
     else if (o.spawn === "npc") sp = { x: NPC_STAND.x, y: NPC_STAND.y };
     else if (o.spawn === "car" && myCar()) sp = standNear(myCar());
@@ -950,8 +962,8 @@ export function createTown(o) {
       if (drv) { if (!drv.exit) { drv.target = carSpotFor(name); report(); } return; }
       if (name === "meeting") walkTo(PLAZA.x, PLAZA.y + 70);
       else if (name === "lake") walkTo(fishSpots[0].sx, fishSpots[0].sy);
-      else if (name === "court") walkTo(1148, 218);
-      else if (name === "fruity") walkTo(610, 150);
+      else if (name === "court") walkTo(COURT.cx - 92, COURT.cz + 3);
+      else if (name === "fruity") walkTo(HALL.cx, HALL.cz + HALL.d / 2 + 30);
       else if (name === "cinema") walkTo(CIN_STAND.x, CIN_STAND.y);
       else if (name === "npc") walkTo(NPC_STAND.x, NPC_STAND.y);
       else if (name === "car" && myCar()) { const p = standNear(myCar()); walkTo(p.x, p.y); }

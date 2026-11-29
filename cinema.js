@@ -13,8 +13,8 @@ import { Bld, MAT, MODEL } from "./world.js";
 import { shade } from "./cat.js";
 import { parseYoutube } from "./helpers.js";
 
-export const CIN = { cx: 1186, cz: 75, w: 200, d: 130 };
-const CX = CIN.cx, CZ = CIN.cz, X0 = CX - CIN.w / 2, X1 = CX + CIN.w / 2, Z0 = CZ - CIN.d / 2, Z1 = CZ + CIN.d / 2;   // x 1086‥1286、z 10‥140
+export const CIN = { cx: 1760, cz: 75, w: 200, d: 130 };
+const CX = CIN.cx, CZ = CIN.cz, X0 = CX - CIN.w / 2, X1 = CX + CIN.w / 2, Z0 = CZ - CIN.d / 2, Z1 = CZ + CIN.d / 2;   // x 1660‥1860、z 10‥140
 export const CIN_STAND = { x: CX, y: Z1 + 16 };                 // 大門前站的位置
 export const CIN_IN = { x: CX, y: Z1 - 20 };                    // 走進大廳
 const WALL = 6, HW = 46, FH = 58, DOOR = 18, STAIR = 12, FLR = 0.04;

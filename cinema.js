@@ -1,13 +1,15 @@
 /* ═════════ 皇家電影院（住宅區）═════════
    ・宮殿外觀：金頂角塔、紅色屋頂＋金色圓頂、柱廊、紅地毯台階、門楣上的跑馬燈招牌（顯示現正放映）。
    ・20 個座位（5 排 × 4 位，集中在正中央、無走道），地板由前往後微微升高。
-   ・走進電影院時，外牆與屋頂會完全淡出，只剩室內場館；坐上座位後切換成「第一人稱視角」：
-     銀幕左右撐滿畫面、椅背只佔下緣一小部分，播放時周圍場景自動調暗。
+   ・【新】走進電影院時，town.js 會切成「室內畫面」：草地、街道、別人的家全部隱藏，外牆、屋頂、柱廊、天花板也隱藏，
+     只剩舞台、銀幕、座位與四面內牆；朝向鏡頭的那面牆會自動壓低（像娃娃屋），看得到整個廳。
+     坐上座位後切換成「第一人稱視角」：天花板與全高內牆出現，播放時周圍場景自動調暗。
    ・場次由管理員在後台設定（連結＋開始時間）。時間一到，坐在座位上的人畫面會「自動開始播放」，
      中途才入座的人會自動跳到目前的進度（大家看到的畫面同步）。
    ・影片來源：YouTube 連結，或 https 開頭的 .mp4／.webm 直連網址。
    ctx: { api, root, solids, uiRoot, canvas, tagsEl, proxy, addMarker, label, getPos, sitting, walkTo, flash, view, note }
-   api: { shows()→[{id,title,src,start(ms),dur(分鐘,可無)}], now()→校正後的現在時間(ms), reload() } */
+   api: { shows()→[{id,title,src,start(ms),dur(分鐘,可無)}], now()→校正後的現在時間(ms), reload() }
+   回傳的 venue：給 town.js 的「場館室內模式」使用（範圍、牆、開關）。 */
 import * as THREE from "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js";
 import { Bld, MAT, MODEL } from "./world.js";
 import { shade } from "./cat.js";
@@ -129,7 +131,7 @@ export function createCinema(ctx) {
   const marqTex = (() => { const cv = document.createElement("canvas"); cv.width = 512; cv.height = 128; const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.userData = { cv, cx: cv.getContext("2d") }; return t; })();
   const marq = new THREE.Mesh(new THREE.PlaneGeometry(46, 11.5), new THREE.MeshBasicMaterial({ map: marqTex, transparent: true })); marq.position.set(CX, 40.6, Z1 + 0.95); g.add(marq);
 
-  /* ── 柱廊（永遠不透明） ── */
+  /* ── 柱廊（室外時顯示；室內畫面時隱藏） ── */
   const pg = new THREE.Group(); g.add(pg);
   for (const dx of [-88, -62, -36, 36, 62, 88]) { const m = MODEL.pillar.mk({}, {}); m.position.set(CX + dx, 0, Z1 + 9); pg.add(m); ctx.solids.push([CX + dx - 4, Z1 + 5, CX + dx + 4, Z1 + 13]); }
   { const bb = new Bld(); for (const sg of [-1, 1]) bb.box(GOLD, 62, 3, 3, CX + sg * 62, 46, Z1 + 9); pg.add(bb.mesh()); }
@@ -162,15 +164,35 @@ export function createCinema(ctx) {
   const scTex = new THREE.CanvasTexture(scCv); scTex.colorSpace = THREE.SRGBColorSpace;
   const screen = new THREE.Mesh(new THREE.PlaneGeometry(SC.w, SC.h), new THREE.MeshBasicMaterial({ map: scTex })); screen.position.set(CX, SC.y0 + SC.h / 2, ZS); g.add(screen);
 
-  /* ── 內襯（只有坐下時的第一人稱才看得到）：深紅牆面、星空天花板、壁燈、吊燈 ── */
-  const lb = new Bld(), iw = CIN.w - 2 * WALL;
-  lb.box("#5a0f1a", 1, HW, CIN.d - 2 * WALL, X0 + WALL + 0.5, 0, CZ); lb.box("#5a0f1a", 1, HW, CIN.d - 2 * WALL, X1 - WALL - 0.5, 0, CZ);
-  lb.box("#4a0b16", iw, HW, 1, CX, 0, Z0 + WALL + 0.5); lb.box("#4a0b16", iw, HW, 1, CX, 0, Z1 - WALL - 0.5);
-  lb.box("#14182e", iw, 1.6, CIN.d - 2 * WALL, CX, HW - 1.6, CZ);
-  for (const x of [X0 + WALL + 1.2, X1 - WALL - 1.2]) { lb.box(GOLD, 0.8, 2, CIN.d - 2 * WALL, x, 30, CZ); lb.box(GOLD, 0.8, 2, CIN.d - 2 * WALL, x, 6, CZ); for (const z of [40, 62, 84, 106, 126]) { lb.box(GOLD, 2, 5, 3, x, 22, z); lb.ball("#fff0b8", 2.2, x + (x < CX ? 2 : -2), 28, z); } }
-  for (const z of [50, 90]) { lb.cyl(GOLD, 0.5, 8, CX, HW - 9.6, z); lb.ball("#fff0b8", 3.2, CX, HW - 12, z); lb.tor(GOLD, 6, 0.7, CX, HW - 10.5, z, Math.PI / 2); }
-  for (let k = 0; k < 40; k++) lb.ball("#cfe0ff", 0.5, X0 + WALL + 6 + ((k * 53) % (iw - 12)), HW - 2.2, Z0 + WALL + 6 + ((k * 37) % (CIN.d - 2 * WALL - 12)));
-  const lining = lb.mesh(MAT, false); lining.visible = false; g.add(lining);
+  /* ── 內襯：四面內牆（室內畫面／第一人稱時顯示，室內畫面時朝鏡頭那面會壓低）＋天花板（只有第一人稱才顯示） ── */
+  const iw = CIN.w - 2 * WALL, idp = CIN.d - 2 * WALL;
+  const lw = new THREE.Group(); lw.visible = false; g.add(lw);
+  const wallDefs = [];
+  const mkWall = (nx, nz, fn) => {
+    const b = new Bld(); fn(b); const gr = new THREE.Group(); gr.add(b.mesh(MAT, false)); lw.add(gr);
+    wallDefs.push({ nx, nz, low: lo => { gr.scale.y = lo ? 4 / HW : 1; } });
+  };
+  mkWall(-1, 0, b => {                                                                                  // 西牆
+    const x = X0 + WALL + 1.2; b.box("#5a0f1a", 1, HW, idp, X0 + WALL + 0.5, 0, CZ);
+    b.box(GOLD, 0.8, 2, idp, x, 30, CZ); b.box(GOLD, 0.8, 2, idp, x, 6, CZ);
+    for (const z of [40, 62, 84, 106, 126]) { b.box(GOLD, 2, 5, 3, x, 22, z); b.ball("#fff0b8", 2.2, x + 2, 28, z); }
+  });
+  mkWall(1, 0, b => {                                                                                   // 東牆
+    const x = X1 - WALL - 1.2; b.box("#5a0f1a", 1, HW, idp, X1 - WALL - 0.5, 0, CZ);
+    b.box(GOLD, 0.8, 2, idp, x, 30, CZ); b.box(GOLD, 0.8, 2, idp, x, 6, CZ);
+    for (const z of [40, 62, 84, 106, 126]) { b.box(GOLD, 2, 5, 3, x, 22, z); b.ball("#fff0b8", 2.2, x - 2, 28, z); }
+  });
+  mkWall(0, -1, b => { b.box("#4a0b16", iw, HW, 1, CX, 0, Z0 + WALL + 0.5); });                          // 北牆（銀幕後）
+  mkWall(0, 1, b => {                                                                                    // 南牆（大門留缺口）
+    const wa = iw / 2 - DOOR;
+    b.box("#4a0b16", wa, HW, 1, X0 + WALL + wa / 2, 0, Z1 - WALL - 0.5); b.box("#4a0b16", wa, HW, 1, X1 - WALL - wa / 2, 0, Z1 - WALL - 0.5);
+    b.box("#4a0b16", DOOR * 2, HW - 36, 1, CX, 36, Z1 - WALL - 0.5);
+  });
+  const cb = new Bld();
+  cb.box("#14182e", iw, 1.6, idp, CX, HW - 1.6, CZ);
+  for (const z of [50, 90]) { cb.cyl(GOLD, 0.5, 8, CX, HW - 9.6, z); cb.ball("#fff0b8", 3.2, CX, HW - 12, z); cb.tor(GOLD, 6, 0.7, CX, HW - 10.5, z, Math.PI / 2); }
+  for (let k = 0; k < 40; k++) cb.ball("#cfe0ff", 0.5, X0 + WALL + 6 + ((k * 53) % (iw - 12)), HW - 2.2, Z0 + WALL + 6 + ((k * 37) % (idp - 12)));
+  const ceil = cb.mesh(MAT, false); ceil.visible = false; g.add(ceil);
 
   /* ── 互動物件：大門（場次表）、20 個座位 ── */
   const ob = { cin: 1, sx: CIN_STAND.x, sy: CIN_STAND.y, fx: CX, fz: Z1 + 6, r: 34 };
@@ -225,7 +247,7 @@ export function createCinema(ctx) {
   const dim = document.createElement("div"); dim.className = "cin-dim";
   ctx.canvas.after(scr); ctx.canvas.after(dim);
   const hb = document.createElement("button"); hb.type = "button"; hb.className = "cin-btn hidden"; ctx.uiRoot.appendChild(hb);
-  let pl = null, lastSeat = null, sitT = 0, fpOn = false, seatOb = null, reloadT = 0, btnMode = "";
+  let pl = null, lastSeat = null, sitT = 0, fpOn = false, seatOb = null, reloadT = 0, btnMode = "", venueOn = false, wasFp = false;
   const expected = (sh, now) => Math.max(0, (now - sh.start) / 1000);
   function stopPlayer() {
     if (!pl) return; pl.dead = true;
@@ -286,7 +308,10 @@ export function createCinema(ctx) {
     seatOb = sit; fpOn = !!sit && ms - sitT > 260;
     ctx.tagsEl.style.visibility = fpOn ? "hidden" : "";            // 看電影時隱藏名牌、泡泡
     const tg = shellTarget(); shellMat.opacity += (tg - shellMat.opacity) * 0.18;
-    shell.visible = !fpOn && shellMat.opacity > 0.02; shell.castShadow = shellMat.opacity > 0.6; marq.visible = shell.visible; lining.visible = fpOn;
+    shell.visible = !fpOn && !venueOn && shellMat.opacity > 0.02; shell.castShadow = shellMat.opacity > 0.6; marq.visible = shell.visible;
+    pg.visible = !venueOn && !fpOn;                                // 室內畫面時，柱廊也隱藏
+    lw.visible = fpOn || venueOn; ceil.visible = fpOn;             // 內牆：室內畫面／第一人稱；天花板：只有第一人稱
+    if (fpOn !== wasFp) { wasFp = fpOn; if (fpOn) wallDefs.forEach(w => w.low(false)); }   // 第一人稱時四面牆回到全高
     const p = ctx.getPos(), dist = Math.hypot(p.x - CX, p.y - CZ);
     if (dist < 420) {
       if (ms - paintT > 700) { paintT = ms; paintScreen(now); }
@@ -320,8 +345,14 @@ export function createCinema(ctx) {
     return true;
   }
 
+  /* 給 town.js「場館室內模式」用：範圍（半寬 hw、半深 hd）、取景大小（w、d、h）、四面可壓低的牆、開關 */
+  const venue = {
+    id: "cinema", cx: CX, cz: CZ, hw: CIN.w / 2, hd: CIN.d / 2, w: CIN.w, d: CIN.d, h: HW, group: ctx.root, walls: wallDefs,
+    set: on => { venueOn = on; if (!on) wallDefs.forEach(w => w.low(false)); }
+  };
+
   return {
-    ob, seats, update, camera, fp: () => fpOn,
+    ob, seats, update, camera, fp: () => fpOn, venue,
     info(b) {
       if (b !== ob) return null;
       const now = api.now();

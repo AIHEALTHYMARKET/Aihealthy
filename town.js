@@ -7,8 +7,10 @@
    ・風景湖：廣場西邊有一座湖，湖上有一座可以走上去的小木橋，湖邊與橋上都有釣魚點。
      站上釣魚點按「拋竿」，浮標下沉時按「拉竿」就能釣魚；釣到的魚放進魚簍，到湖邊的魚販攤位（或選單的「魚簍」）賣成 coin。
    ・匹克球場：廣場東邊（court.js＋pickle.js）。走到告示牌選擇「找學員對戰」或「與 NPC 對打」。
-   ・【新】水果合成遊戲庭：湖的北邊（fruity.js）。走進去按「開始玩」，每天 3 次免費，之後看廣告（指定分類的課程）。
-   ・【新】社區任務官 NPC「小喵」：中央廣場南側（npc.js）。頭上對話泡泡一句一句提醒每日任務（學習任務＋賺 coin 擴建家園），可直接前往指定任務頁。
+   ・水果合成遊戲庭：湖的北邊（fruity.js）。走進去按「開始玩」，每天 3 次免費，之後看廣告（指定分類的課程）。
+   ・社區任務官 NPC「小喵」：中央廣場南側（npc.js）。頭上對話泡泡一句一句提醒每日任務（學習任務＋賺 coin 擴建家園），可直接前往指定任務頁。
+   ・【新】皇家電影院：球場北邊（cinema.js）。宮殿外觀、20 個座位；場次由管理員在後台設定，時間到自動播放；
+     坐下後切成第一人稱視角（看得到銀幕、牆面與前排椅背）。需要 game.js 提供 o.cinema = { shows(), now(), reload() }，沒有提供時不會建立電影院。
    ・靠近的住戶才會建立 3D 模型，走遠會釋放，住戶多也不卡。 */
 import * as THREE from "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js";
 import { shade, vivid } from "./cat.js";
@@ -16,6 +18,7 @@ import { Bld, MAT, MATG, buildCat, MODEL, ROOF, HW, HH, GY, buildMap, plantMesh,
 import { createCourt } from "./court.js";
 import { createFruity } from "./fruity.js";
 import { createNpc, NPC_STAND } from "./npc.js";
+import { createCinema, cinemaElev, CIN, CIN_STAND } from "./cinema.js";
 import { createWeatherFx } from "./weather.js";
 import { createLamps } from "./lamps.js";
 
@@ -37,8 +40,8 @@ const SHOW_R = 900, DROP_R = 1300;     // 住戶庭院建立／釋放的距離
 const LAKE = { x: 436, y: 250, rx: 138, rz: 74 };
 const BR = { x: 436, z0: 154, z1: 346, hw: 22, peak: 8 };      // 橋沿著南北方向橫跨湖面，中間拱起 8
 const STALL = { x: 626, y: 222 };                               // 魚販攤位
-// 橋面的高度（角色、車子走上橋時會被抬高）
-const elev = (x, z) => (Math.abs(x - BR.x) <= BR.hw + 3 && z > BR.z0 && z < BR.z1) ? BR.peak * Math.sin(Math.PI * (z - BR.z0) / (BR.z1 - BR.z0)) : 0;
+// 地面高度：橋面（角色、車子走上橋時會被抬高）＋電影院的緩坡與門口台階
+const elev = (x, z) => ((Math.abs(x - BR.x) <= BR.hw + 3 && z > BR.z0 && z < BR.z1) ? BR.peak * Math.sin(Math.PI * (z - BR.z0) / (BR.z1 - BR.z0)) : 0) + cinemaElev(x, z);
 // 各車的最高速度（v）與轉向靈敏度（t）
 const DRV = { def: { v: 112, t: 3 }, car_bike: { v: 60, t: 2.8 }, car_scooter: { v: 88, t: 3.2 }, car_monster: { v: 92, t: 2.3 }, car_limo: { v: 98, t: 2.2 }, car_van: { v: 100, t: 2.6 }, car_sport: { v: 140, t: 3.3 }, car_ev: { v: 130, t: 3.3 }, car_super: { v: 152, t: 3.4 }, car_heli: { v: 130, t: 2.8 } };
 // 貓咪開車時的座位：sx＝座位離車中心的前後位置，top＝座位高度，k＝貓咪縮小比例
@@ -172,6 +175,8 @@ export function createTown(o) {
   let fruity = null, fruG = null; const fruReg = { solids: [], proxies: [], markers: [], labels: [] };
   // 社區任務官 NPC（npc.js，同樣只建立一次；o.npc 由 game.js 提供）
   let npc = null, npcG = null; const npcReg = { solids: [], proxies: [], markers: [], labels: [] };
+  // 皇家電影院（cinema.js，同樣只建立一次；o.cinema 由 game.js 提供，沒有就不建立）
+  let cinema = null, cinG = null; const cinReg = { solids: [], proxies: [], markers: [], labels: [] };
   const mapCache = new Map();
   const mapFor = (tier, deco) => { const k = tier + "|" + deco; let m = mapCache.get(k); if (!m) { m = buildMap(tier, [], deco, true); mapCache.set(k, m); } return m; };
 
@@ -399,6 +404,8 @@ export function createTown(o) {
     rb.quad("#d8c89a", [1040, 0.11, 202], [1166, 0.11, 202], [1166, 0.11, 228], [1040, 0.11, 228]);
     // 通往水果遊戲庭的小徑（湖畔 → 遊戲庭大門）
     rb.quad("#f0d9a5", [598, 0.11, 126], [622, 0.11, 126], [622, 0.11, 176], [598, 0.11, 176]);
+    // 通往皇家電影院大門的小徑（廣場圓環東北側 → 電影院門前石板）
+    rb.quad("#d8c89a", [1030, 0.11, 154], [1200, 0.11, 154], [1200, 0.11, 166], [1030, 0.11, 166]);
     worldG.add(rb.mesh(MAT, false));
     { const m = MODEL.tree.mk(S0, {}); m.position.set(end.x, 0, end.y); m.scale.setScalar(0.8); worldG.add(m); solids.push([end.x - 24, end.y - 24, end.x + 24, end.y + 24]); }
 
@@ -412,16 +419,17 @@ export function createTown(o) {
       });
     }
 
-    /* 路燈：沿街兩側交錯排列，另外廣場、球場、遊戲庭、湖邊、任務官都有 */
+    /* 路燈：沿街兩側交錯排列，另外廣場、球場、電影院、遊戲庭、湖邊、任務官都有
+       （電影院佔 x 1086‥1286、z 10‥156，所以原本在院內的兩盞路燈移到門前兩側） */
     {
       const lp = [];
       for (let s = 50, k = 0; s < roadLen; s += 90, k++) { const P = at(s), th = heading(s), side = k % 2 ? -1 : 1; lp.push({ x: P.x - Math.sin(th) * side * 44, z: P.y + Math.cos(th) * side * 44 }); }
       for (let a = 0; a < 8; a++) { const t = a * Math.PI / 4 + Math.PI / 8; lp.push({ x: PLAZA.x + Math.cos(t) * 178, z: PLAZA.y + Math.sin(t) * 178 }); }
       lp.push({ x: PLAZA.x, z: PLAZA.y - 10 }, { x: 770, z: 336 }, { x: 830, z: 336 });
-      [[1160, 150], [1320, 150], [1160, 282], [1320, 282], [1240, 120], [535, 132], [685, 132], [610, 30], [590, 170], [590, 330], [290, 170], [290, 330], [440, 120], [440, 380]].forEach(([x, z]) => lp.push({ x, z }));
+      [[1070, 168], [1318, 150], [1160, 282], [1320, 282], [535, 132], [685, 132], [610, 30], [590, 170], [590, 330], [290, 170], [290, 330], [440, 120], [440, 380]].forEach(([x, z]) => lp.push({ x, z }));
       lamps.setPoints(lp);
       lamps.setRoad(road.map(p => ({ x: p.x, z: p.y })));
-      lamps.setSpots([{ x: PLAZA.x, z: PLAZA.y, r: 250 }, { x: 1240, z: 215, r: 170 }, { x: 610, z: 95, r: 150 }, { x: 800, z: 312, r: 110 }, { x: 436, z: 250, r: 210 }]);
+      lamps.setSpots([{ x: PLAZA.x, z: PLAZA.y, r: 250 }, { x: 1240, z: 215, r: 170 }, { x: CIN.cx, z: CIN.cz + 40, r: 190 }, { x: 610, z: 95, r: 150 }, { x: 800, z: 312, r: 110 }, { x: 436, z: 250, r: 210 }]);
     }
 
     /* 廣場：公共會議室與周圍的樹（k===0 是東邊那棵，會擋住去球場的路，所以跳過） */
@@ -470,6 +478,13 @@ export function createTown(o) {
       npcReg.markers.forEach(a => addMarker(...a));
       npcReg.labels.forEach(([t, x, y, z]) => houseLabels.push({ el: mkLabel(t, "obj"), x, y, z }));
     }
+    /* 皇家電影院：同上（20 個座位各有點擊區與箭頭） */
+    if (cinema) {
+      cinReg.solids.forEach(r => solids.push(r));
+      cinReg.proxies.forEach(a => proxy(...a));
+      cinReg.markers.forEach(a => addMarker(...a));
+      cinReg.labels.forEach(([t, x, y, z]) => houseLabels.push({ el: mkLabel(t, "obj"), x, y, z }));
+    }
 
     /* 住戶的庭院位置（沿著曲線街道，兩側交錯），以及停在路邊的車 */
     H.forEach((h, i) => {
@@ -513,7 +528,7 @@ export function createTown(o) {
     if (drv) { const nc = mineCars.find(cc => cc.idx === drv.c.idx && cc.id === drv.c.id); if (nc) drv.c = nc; else drv = null; }
     if (myAway) { const nc = mineCars.find(cc => cc.idx === myAway.c.idx && cc.id === myAway.c.id); if (nc) myAway.c = nc; else myAway = null; }
     solids.forEach(markAA);
-    inter = [doorOb, ...seats, screenOb, ...fishSpots, stallOb, ...mineCars.map(cc => cc.ob), court && court.ob, fruity && fruity.ob, npc && npc.ob].filter(Boolean);
+    inter = [doorOb, ...seats, screenOb, ...fishSpots, stallOb, ...mineCars.map(cc => cc.ob), court && court.ob, fruity && fruity.ob, npc && npc.ob, cinema && cinema.ob, ...(cinema ? cinema.seats : [])].filter(Boolean);
     if (!doorOb) doorOb = { home: 1, sx: PLAZA.x, sy: PLAZA.y + 70, fx: PLAZA.x, fz: PLAZA.y + 70 };
     if (!drv && blocked(pos.x, pos.y)) pos = { x: doorOb.sx, y: doorOb.sy };
     path = []; near = null; prompt();
@@ -521,7 +536,7 @@ export function createTown(o) {
   }
   const picks = () => lotPick.concat(lots.filter(l => l.built && l.proxy).map(l => l.proxy));
 
-  /* ───────── 互動：回家、開會、開車、釣魚、賣魚、打匹克球、玩水果遊戲 ───────── */
+  /* ───────── 互動：回家、開會、開車、釣魚、賣魚、打匹克球、玩水果遊戲、看電影 ───────── */
   const screenCat = () => { const cs = o.cats(); return cs.find(x => x.spot === "screen") || cs.find(x => x.type === "mp3") || cs[0] || null; };
   const taken = n => o.others().some(p => p.mode === "sit" && p.seat === n);
   const stand = () => { sitting = null; pendingSit = null; report(); prompt(); };
@@ -540,6 +555,13 @@ export function createTown(o) {
     if (b.court) return court ? court.info(b) : null;
     if (b.fruity) return fruity ? fruity.info(b) : null;
     if (b.npc) return npc ? npc.info(b) : null;
+    if (b.cin) {
+      if (!cinema) return null;
+      if (!b.seat) return cinema.info(b);                                   // 大門：場次表／走進電影院
+      if (sitting === b) return { name: `🎬 第 ${b.row} 排 ${b.col} 號・觀影中`, acts: [{ label: "起身", fn: stand }] };
+      if (taken(b.seat)) return null;
+      return { name: `🎬 第 ${b.row} 排 ${b.col} 號`, acts: [{ label: "坐下看電影", fn: () => { walkTo(b.sx, b.sy); pendingSit = b; } }] };
+    }
     if (b.home) return { name: "我的家", acts: [{ label: "回家", fn: () => o.enterHome() }] };
     if (b.seat) {
       if (sitting === b) { const sc = info(screenOb), acts = [{ label: "起身", fn: stand }]; if (sc) acts.push({ label: (sc.lock ? "申請進入：" : "投影幕：") + sc.name, fn: sc.acts[0].fn }); return { name: `座位 ${b.seat}・開會中`, acts }; }
@@ -645,6 +667,7 @@ export function createTown(o) {
   function activate(b) { if (near === b && !path.length) { const i = info(b); if (i) i.acts[0].fn(); return; } walkTo(b.sx, b.sy); if (b.seat) pendingSit = b; }
   function tap(e) {
     if (court && court.playing()) { court.press(); return; }   // 比賽中：點畫面＝發球／回擊
+    if (cinema && cinema.fp()) return;                         // 看電影中：點畫面不會走開（要離開請按「起身」）
     const r = c.getBoundingClientRect(); ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1); ray.setFromCamera(ndc, cam);
     if (drv) { if (!drv.exit && ray.ray.intersectPlane(gPlane, hitV)) { drv.target = { x: hitV.x, y: hitV.z }; report(); } return; }
     for (const h of ray.intersectObjects(picks(), true)) { const b = h.object.userData.ob; if (b && info(b)) { activate(b); return; } }
@@ -720,6 +743,7 @@ export function createTown(o) {
     }
   }
   function areaOf(inPav) {
+    if (pos.x > CIN.cx - CIN.w / 2 - 4 && pos.x < CIN.cx + CIN.w / 2 + 4 && pos.y > CIN.cz - CIN.d / 2 && pos.y < CIN.cz + CIN.d / 2 + 18) return "皇家電影院";
     if (pos.x > 548 && pos.x < 672 && pos.y > 28 && pos.y < 124) return "水果遊戲庭";
     if (pos.x > 1160 && pos.x < 1320 && pos.y > 165 && pos.y < 265) return "匹克球場";
     if (Math.hypot(pos.x - PLAZA.x, pos.y - PLAZA.y) < RING_OUT + 14) return inPav ? "公共會議室" : "中央廣場";
@@ -744,6 +768,7 @@ export function createTown(o) {
         if (d > 0.01) yaw = Math.atan2(dx, dy);
         if (d <= st) { pos.x = p.x; pos.y = p.y; path.shift(); } else { pos.x += dx / d * st; pos.y += dy / d * st; }
       } else if (wasMoving) { wasMoving = false; report(); }
+      // 坐下：會議室座位（1‥8）、電影院座位（101‥120）共用；座位 ≥ 5 都面向北邊（yaw = π）
       if (!moving && pendingSit) { const s = pendingSit; pendingSit = null; if (Math.hypot(pos.x - s.sx, pos.y - s.sy) < 14 && !taken(s.seat)) { sitting = s; pos.x = s.sx; pos.y = s.sy; yaw = s.seat >= 5 ? Math.PI : 0; near = s; prompt(); report(); } }
       ev = elev(pos.x, pos.y);
     }
@@ -761,7 +786,8 @@ export function createTown(o) {
       else if (!moving) { let bd = 1e9; for (const b of inter) { const d = Math.hypot(pos.x - b.sx, pos.y - b.sy); if (d < (b.r || 16) && d < bd && info(b)) { bd = d; n = b; } } }
     }
     if (n !== near) { near = n; prompt(); }
-    const occ = seats.map(s => taken(s.seat) ? 1 : 0).join(""); if (occ !== lastOcc) { lastOcc = occ; prompt(); }
+    // 座位被別人坐走／空出來時，更新提示（會議室 8 個＋電影院 20 個；只掃一次在線名單）
+    { const sit = new Set(); for (const p of o.others()) if (p.mode === "sit") sit.add(p.seat); const occ = seats.concat(cinema ? cinema.seats : []).map(s => sit.has(s.seat) ? 1 : 0).join(""); if (occ !== lastOcc) { lastOcc = occ; prompt(); } }
     const inPav = Math.abs(pos.x - PLAZA.x) < 85 * PK + 12 && Math.abs(pos.y - PLAZA.y) < 58 * PK + 12;
     if (frameN % 8 === 0) { const an = areaOf(inPav); if (an !== areaName) { areaName = an; o.whereEl.textContent = "📍 " + an; } }
     pavO += ((inPav ? 0.15 : 0.95) - pavO) * 0.18; if (pavMat) pavMat.opacity = pavO;
@@ -790,28 +816,34 @@ export function createTown(o) {
     }
     if (fruity) fruity.update(t, Date.now());
     if (npc) npc.update(t, Date.now());
+    if (cinema) cinema.update(t, Date.now());
+    if (myRig) myRig.root.visible = !(cinema && cinema.fp());      // 第一人稱看電影時，不畫自己的貓咪（免得擋住鏡頭）
     if (Math.hypot(pos.x - PLAZA.x, pos.y - PLAZA.y) < 600) anims.forEach(f => f(t));
     if (Math.hypot(pos.x - LAKE.x, pos.y - LAKE.y) < 520) lakeAnims.forEach(f => f(t));
     wtex.offset.x = (t / 4000) % 1; wtex.offset.y = (t / 6000) % 1; ltex.offset.x = (t / 5200) % 1; ltex.offset.y = (t / 7400) % 1;
-    // 相機（比賽中：開賽時轉到自己身後、拉遠並對準球場中央）
-    const fc = court ? court.camFocus() : null; if (fc) lastFc = fc;
-    if (fc && !hadFocus) { const tg = court.side() === 1 ? -Math.PI / 2 : Math.PI / 2; angT = tg + Math.PI * 2 * Math.round((angT - tg) / (Math.PI * 2)); pitT = Math.max(pitT, 0.8); }
-    hadFocus = !!fc; fbl += ((fc ? 1 : 0) - fbl) * 0.12; if (!fc && fbl < 0.01) fbl = 0;
-    const cx0 = lastFc ? pos.x + (lastFc.x - pos.x) * fbl : pos.x, cz0 = lastFc ? pos.y + (lastFc.z - pos.y) * fbl : pos.y;
-    const D = ((drv ? 270 : 210) + 100 * fbl) / Z, cp = Math.cos(pit), sp = Math.sin(pit);
-    cam.position.set(cx0 + Math.sin(ang) * cp * D, 10 + ev + sp * D, cz0 + Math.cos(ang) * cp * D); cam.lookAt(cx0 - Math.sin(ang) * 14, 6 + ev, cz0 - Math.cos(ang) * 14); cam.updateMatrixWorld();
+    // 相機：坐在電影院座位上＝第一人稱（cinema.camera 接管）；否則是一般的環繞鏡頭（比賽中：開賽時轉到自己身後、拉遠並對準球場中央）
+    const fpv = cinema ? cinema.camera(cam) : false;
+    if (!fpv) {
+      const fc = court ? court.camFocus() : null; if (fc) lastFc = fc;
+      if (fc && !hadFocus) { const tg = court.side() === 1 ? -Math.PI / 2 : Math.PI / 2; angT = tg + Math.PI * 2 * Math.round((angT - tg) / (Math.PI * 2)); pitT = Math.max(pitT, 0.8); }
+      hadFocus = !!fc; fbl += ((fc ? 1 : 0) - fbl) * 0.12; if (!fc && fbl < 0.01) fbl = 0;
+      const cx0 = lastFc ? pos.x + (lastFc.x - pos.x) * fbl : pos.x, cz0 = lastFc ? pos.y + (lastFc.z - pos.y) * fbl : pos.y;
+      const D = ((drv ? 270 : 210) + 100 * fbl) / Z, cp = Math.cos(pit), sp = Math.sin(pit);
+      cam.position.set(cx0 + Math.sin(ang) * cp * D, 10 + ev + sp * D, cz0 + Math.cos(ang) * cp * D); cam.lookAt(cx0 - Math.sin(ang) * 14, 6 + ev, cz0 - Math.cos(ang) * 14); cam.updateMatrixWorld();
+    }
     sun.position.set(pos.x + 120, 240, pos.y + 90); sun.target.position.set(pos.x, 0, pos.y); sun.target.updateMatrixWorld();
     // 箭頭與名牌
     const bn = Math.sin(t / 250) * 1.6;
     for (const { ob, m, top } of markers) {
       let show = !drv && !!info(ob);
       if (show && ob.fishspot) show = !(fs && fs.spot === ob) && Math.hypot(pos.x - ob.fx, pos.y - ob.fz) < 260;
+      if (show && ob.cin && ob.seat) show = !sitting && Math.hypot(pos.x - ob.fx, pos.y - ob.fz) < 130;   // 電影院的 20 個座位箭頭：走近才顯示
       m.visible = show; if (show) m.position.set(ob.fx, top + bn + elev(ob.fx, ob.fz), ob.fz);
     }
     for (const l of houseLabels) place(l.el, l.x, l.y, l.z, Math.hypot(pos.x - l.x, pos.y - l.z) < 380);
     if (myEl) place(myEl, pos.x, (drv ? 24 : 21) + ev, pos.y);
     if (compass) compass.firstElementChild.style.transform = `rotate(${ang}rad)`;
-    wxFx.update(dt, cam, false); lamps.update(wxFx.lamp(), pos.x, pos.y);
+    wxFx.update(dt, cam, !!fpv); lamps.update(wxFx.lamp(), pos.x, pos.y);
     renderer.render(scene, cam);
   }
 
@@ -823,6 +855,7 @@ export function createTown(o) {
     if (name === "lake") return { x: LAKE.x + LAKE.rx + 52, y: 262 };
     if (name === "court") return { x: 1120, y: 218 };
     if (name === "fruity") return { x: 610, y: 150 };
+    if (name === "cinema") return { x: CIN_STAND.x - 40, y: CIN_STAND.y + 4 };
     if (name === "npc") return { x: NPC_STAND.x, y: NPC_STAND.y };
     const cc = myCar(); return cc ? { x: cc.home.x, y: cc.home.z } : { x: PLAZA.x, y: PLAZA.y + 70 };
   };
@@ -860,6 +893,26 @@ export function createTown(o) {
     refreshPrompt: () => prompt()
   });
 
+  /* 建立皇家電影院（只建立一次；沒有 o.cinema 時 createCinema 回傳 null，整座電影院不會出現） */
+  cinG = new THREE.Group(); scene.add(cinG);
+  cinema = createCinema({
+    api: o.cinema, root: cinG, solids: cinReg.solids, uiRoot: root, canvas: c, tagsEl: o.tagsEl,
+    proxy: (...a) => cinReg.proxies.push(a),
+    addMarker: (...a) => cinReg.markers.push(a),
+    label: (...a) => cinReg.labels.push(a),
+    getPos: () => pos, sitting: () => sitting,
+    walkTo: (x, y) => walkTo(x, y),
+    flash: () => { const f = o.fadeEl; if (f) { f.classList.add("on"); setTimeout(() => f.classList.remove("on"), 300); } },   // 坐下／起身時淡入淡出，遮住視角切換
+    view: () => ({ w: c.clientWidth, h: c.clientHeight }),
+    note: m => o.note(m)
+  });
+  if (cinema) {
+    // 門前的 6 根裝飾柱：原本的碰撞區加上走路的安全邊界後，會跟球場圍籬把門前走道擠到走不過去。
+    // 這裡把柱子的碰撞縮成中心一小點（人從柱子正前方走過，不會穿進柱子）。
+    const zf = CIN.cz + CIN.d / 2;
+    cinReg.solids = cinReg.solids.map(r => (r[1] === zf + 5 && r[3] === zf + 13) ? [(r[0] + r[2]) / 2 - 1.5, zf + 7.5, (r[0] + r[2]) / 2 + 1.5, zf + 10.5] : r);
+  }
+
   myEl = mkLabel(o.myName || "我", "who me");
   build();
   {
@@ -868,6 +921,7 @@ export function createTown(o) {
     else if (o.spawn === "lake") sp = { x: fishSpots[0].sx, y: fishSpots[0].sy };
     else if (o.spawn === "court") sp = { x: 1130, y: 218 };
     else if (o.spawn === "fruity") sp = { x: 610, y: 150 };
+    else if (o.spawn === "cinema") sp = { x: CIN_STAND.x, y: CIN_STAND.y };
     else if (o.spawn === "npc") sp = { x: NPC_STAND.x, y: NPC_STAND.y };
     else if (o.spawn === "car" && myCar()) sp = standNear(myCar());
     else sp = { x: doorOb.sx, y: doorOb.sy };
@@ -883,6 +937,7 @@ export function createTown(o) {
       if (court) { court.destroy(); court = null; } if (courtG) scene.remove(courtG); o.pickle?.destroy?.();
       if (fruity) { fruity.destroy(); fruity = null; } if (fruG) scene.remove(fruG);
       if (npc) { npc.destroy(); npc = null; } if (npcG) scene.remove(npcG);
+      if (cinema) { cinema.destroy(); cinema = null; } if (cinG) scene.remove(cinG);
       peers.forEach(e => { if (e.rig) { scene.remove(e.rig.root); free3(e.rig.root); } removeCar(e); if (e.rod) { scene.remove(e.rod); freeRod(e.rod); } e.el.remove(); }); peers.clear();
       fx.forEach(f => { scene.remove(f.m); free3(f.m); }); fx = [];
       if (myRod) { scene.remove(myRod); freeRod(myRod); }
@@ -897,6 +952,7 @@ export function createTown(o) {
       else if (name === "lake") walkTo(fishSpots[0].sx, fishSpots[0].sy);
       else if (name === "court") walkTo(1148, 218);
       else if (name === "fruity") walkTo(610, 150);
+      else if (name === "cinema") walkTo(CIN_STAND.x, CIN_STAND.y);
       else if (name === "npc") walkTo(NPC_STAND.x, NPC_STAND.y);
       else if (name === "car" && myCar()) { const p = standNear(myCar()); walkTo(p.x, p.y); }
       else walkTo(doorOb.sx, doorOb.sy);

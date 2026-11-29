@@ -4,7 +4,9 @@
    ・次數、廣告、獎勵都由 game.js 透過 ctx.api 處理：
        api = { uid, info(), start(), watchAd(), reward(score, won), ask(msg) }
    ・info() 回傳 { left, free, played, adOk, adMsg, unlimited }：
-       unlimited＝true 代表今天已完成每日學習任務，無限玩（畫面顯示「今日無限」，不顯示 999） */
+       unlimited＝true 代表今天已完成每日學習任務，無限玩（畫面顯示「今日無限」，不顯示 999）
+   ・【新】走進遊戲庭時，town.js 會切成「室內畫面」：草地、街道、別人的家、其他場館全部隱藏，屋頂也隱藏，
+     只剩地板、遊戲機與三面牆；朝向鏡頭的那面牆會自動壓低（像娃娃屋）。回傳的 venue 給 town.js 使用。 */
 import * as THREE from "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js";
 import { Bld, MAT } from "./world.js";
 import { esc } from "./helpers.js";
@@ -224,8 +226,15 @@ export function createFruity(ctx) {
   const b = new Bld(), rf = new Bld();
   b.box("#e8d9b0", w + 14, 1.2, d + 14, cx, 0, cz);
   for (let i = 0; i < 6; i++) for (let j = 0; j < 4; j++) b.box((i + j) % 2 ? "#ffe9b8" : "#ffd4e1", 20, 0.6, 22.5, x0 + 10 + i * 20, 1.2, z0 + 11.25 + j * 22.5);
-  b.box("#ffc6d9", w, WH, 3, cx, 1.2, z0); b.box("#ffc6d9", 3, WH, d, x0, 1.2, cz); b.box("#ffc6d9", 3, WH, d, x1, 1.2, cz);
-  for (let k = 0; k < 6; k++) b.box("#ffffff", 8, WH - 8, 0.4, x0 + 10 + k * 20, 5, z0 + 1.8);
+  /* 三面牆做成獨立物件（室內畫面時，朝鏡頭那面會壓低）：後牆（北）、左牆（西）、右牆（東）；前面是開放的柱廊 */
+  const wallDefs = [];
+  const mkWall = (nx, nz, fn) => {
+    const wb = new Bld(); fn(wb); const gr = new THREE.Group(); gr.position.y = 1.2; gr.add(wb.mesh()); cg.add(gr);
+    wallDefs.push({ nx, nz, low: lo => { gr.scale.y = lo ? 4 / WH : 1; } });
+  };
+  mkWall(0, -1, wb => { wb.box("#ffc6d9", w, WH, 3, cx, 0, z0); for (let k = 0; k < 6; k++) wb.box("#ffffff", 8, WH - 8, 0.4, x0 + 10 + k * 20, 3.8, z0 + 1.8); });
+  mkWall(-1, 0, wb => { wb.box("#ffc6d9", 3, WH, d, x0, 0, cz); });
+  mkWall(1, 0, wb => { wb.box("#ffc6d9", 3, WH, d, x1, 0, cz); });
   for (const px of [x0, x1]) { b.cyl("#fff3c4", 3.2, WH + 2, px, 1.2, z1); b.ball("#ffd24a", 3.8, px, WH + 4, z1); }
   b.box("#6b3fa0", 74, 12, 2, cx, WH - 12, z1 + 1);
   for (const px of [x0 + 12, x1 - 12]) { b.box("#c0703a", 14, 6, 8, px, 1.2, z1 - 6); b.box("#3fae4a", 12, 2, 6, px, 7.2, z1 - 6); b.ball("#ff6fa5", 2.4, px - 3, 10.6, z1 - 6); b.ball("#ffd24a", 2.4, px + 3, 11, z1 - 6); }
@@ -237,7 +246,7 @@ export function createFruity(ctx) {
   for (const sx of [-8, 0, 8]) b.ball(["#ff5a7a", "#ffd24a", "#5fd3ff"][sx / 8 + 1], 1.6, cx + sx, 13, z0 + 15);
   // 懶骨頭
   b.ell("#ff8fb8", 7, 4, 7, x0 + 14, 5, cz + 12); b.ell("#8fd0ff", 7, 4, 7, x1 - 14, 5, cz + 12);
-  // 屋頂（走進去會變透明）
+  // 屋頂（走進去會變透明；室內畫面時直接隱藏）
   rf.box("#ff7aa2", w + 16, 4, d + 16, cx, WH + 1.2, cz);
   for (let k = 0; k < 7; k++) rf.box("#ffffff", 8, 0.8, d + 16, x0 - 4 + k * 20, WH + 5.2, cz);
   FRUITS.forEach((f, i) => { const r = 3 + i * 1.25; rf.ball(f.c, r, x0 + 6 + i * ((w - 12) / 7), WH + 5.2 + r, z1 + 2); });
@@ -249,7 +258,7 @@ export function createFruity(ctx) {
   // 遊戲機螢幕
   const sc = document.createElement("canvas"); sc.width = 128; sc.height = 92; const sx = sc.getContext("2d"), stx = new THREE.CanvasTexture(sc); stx.colorSpace = THREE.SRGBColorSpace;
   const screen = new THREE.Mesh(new THREE.PlaneGeometry(24, 17), new THREE.MeshBasicMaterial({ map: stx })); screen.position.set(cx, 26.5, z0 + 14.8); cg.add(screen);
-  let lastF = -1;
+  let lastF = -1, venueOn = false;
   const drawScreen = f => {
     sx.fillStyle = "#15122b"; sx.fillRect(0, 0, 128, 92); sx.textAlign = "center"; sx.textBaseline = "middle";
     sx.fillStyle = "#ffd24a"; sx.font = `bold 13px ${EMOJI_FONT}`; sx.fillText("FRUIT MERGE", 64, 12);
@@ -386,11 +395,18 @@ export function createFruity(ctx) {
   }
   function close() { clearTimeout(endT); ov.classList.add("hidden"); phase = "idle"; cancelAnimationFrame(raf); raf = 0; panel.innerHTML = ""; }
 
+  /* 給 town.js「場館室內模式」用：範圍（半寬 hw、半深 hd）、取景大小（w、d、h）、三面可壓低的牆、開關 */
+  const venue = {
+    id: "fruity", cx, cz, hw: w / 2, hd: d / 2, w: w + 14, d: d + 14, h: WH, group: ctx.root, walls: wallDefs,
+    set: on => { venueOn = on; if (!on) wallDefs.forEach(wd => wd.low(false)); }
+  };
+
   return {
-    ob,
+    ob, venue,
     update(t, now) {
       const p = ctx.getPos(), inside = Math.abs(p.x - cx) < w / 2 + 4 && p.y > z0 - 4 && p.y < z1 + 4;
       roofMat.opacity += ((inside ? 0.12 : 0.96) - roofMat.opacity) * 0.15;
+      roof.visible = !venueOn;                         // 室內畫面時屋頂直接隱藏
       const f = Math.floor(t / 700); if (f !== lastF) { lastF = f; drawScreen(f); }
     },
     info() {

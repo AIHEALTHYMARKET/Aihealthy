@@ -2,9 +2,11 @@
    球場位在中央廣場東邊：藍色球場、白線、球網、圍籬（西側有門）、場邊長椅、告示牌、場邊計分板。
    比賽規則與連線同步都在 pickle.js（15 分制、時機回擊、NPC 或學員對戰）；這裡負責：
    ・3D 球場、球、球拍、NPC 貓咪、場邊計分板
-   ・【新】角色會在自己那半場跑動：球飛過來時跑向落點，打完回到準備位置（雙方位置都由比賽狀態推算，連線雙方看到的一致）
-   ・【新】比賽介面縮小：比分在右上角、「回擊」按鈕是右下角小圓鈕（也可以直接點畫面），不再擋住球場
-   ・開賽時角色走到自己那一側、結束後走出球場、視角自動對準球場 */
+   ・角色會在自己那半場跑動：球飛過來時跑向落點，打完回到準備位置（雙方位置都由比賽狀態推算，連線雙方看到的一致）
+   ・比賽介面縮小：比分在右上角、「回擊」按鈕是右下角小圓鈕（也可以直接點畫面），不再擋住球場
+   ・開賽時角色走到自己那一側、結束後走出球場、視角自動對準球場
+   ・【新】走進圍籬門內，town.js 會切成「室內畫面」：草地、街道、別人的家、其他場館全部隱藏，只剩球場；走出圍籬就還原。
+     回傳的 venue 給 town.js 的「場館室內模式」使用（球場是露天的，沒有牆與屋頂，walls 為空）。 */
 import * as THREE from "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js";
 import { Bld, buildCat, MATG } from "./world.js";
 
@@ -238,8 +240,11 @@ export function createCourt(ctx) {
     setV(E.sec, !!sec); if (sec) setT(E.sec, sec); setV(E.leave, !!me);
   }
 
+  /* 給 town.js「場館室內模式」用：範圍（半寬 hw、半深 hd）、取景大小（w、d、h）、牆（露天球場沒有）、開關 */
+  const venue = { id: "court", cx: CX, cz: CZ, hw: L / 2 + 14, hd: W / 2 + 20, w: 150, d: 104, h: 14, group: ctx.root, walls: [], set() {} };
+
   return {
-    ob, update,
+    ob, update, venue,
     playing: () => !!(pk && pk.view() && pk.view().me),
     side: () => (pk && pk.view() ? pk.view().me : 0),
     holds: uid => held.has(uid),                       // 這位玩家正由球場自己畫（town 不要重複畫他的貓咪）

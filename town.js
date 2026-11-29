@@ -703,7 +703,8 @@ export function createTown(o) {
       let x = cc.home.x, z = cc.home.z, h = cc.home.h, vis = true;
       if (cc.mine) { if (drv && drv.c === cc) vis = false; else if (myAway && myAway.c === cc) { x = myAway.x; z = myAway.z; h = myAway.h; } }
       else { const p = peerNow.get(cc.lot.h.uid), cs = p && p.cs; if (p && cs && (cs.i | 0) === cc.idx) { if (p.mode === "drive") vis = false; else if (typeof cs.x === "number") { x = cs.x; z = cs.y; h = cs.h || 0; } } }
-      cc.hidden = !vis; const near2 = Math.hypot(pos.x - x, pos.y - z) < 1100; cc.node.visible = vis && near2;
+      cc.hidden = !vis; const near2 = Math.hypot(pos.x - x, pos.y - z) < 1100, driving = !!(cc.mine && drv && drv.c === cc);
+      cc.node.visible = driving || (vis && near2);   // 自己正在開的車一定要顯示（位置由 driveStep 更新）
       if (vis) { cc.node.position.set(x, elev(x, z), z); cc.node.rotation.y = h - Math.PI / 2; cc.ob.sx = x; cc.ob.sy = z; cc.ob.fx = x; cc.ob.fz = z; }
     }
   }

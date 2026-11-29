@@ -1030,7 +1030,7 @@ export function createTown(o) {
       if (npc) { npc.destroy(); npc = null; } if (npcG) scene.remove(npcG);
       if (cinema) { cinema.destroy(); cinema = null; } if (cinG) scene.remove(cinG);
       if (music) { music.destroy(); music = null; }
-      if (meeting) { meeting.destroy(); meeting = null; }
+      if (meeting) { meeting.destroy(); meeting = null; }clearTimeout(venueT);
        peers.forEach(e => { if (e.rig) { scene.remove(e.rig.root); free3(e.rig.root); } removeCar(e); if (e.rod) { scene.remove(e.rod); freeRod(e.rod); } e.el.remove(); }); peers.clear();
       fx.forEach(f => { scene.remove(f.m); free3(f.m); }); fx = [];
       if (myRod) { scene.remove(myRod); freeRod(myRod); }

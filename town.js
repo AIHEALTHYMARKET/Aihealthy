@@ -896,7 +896,14 @@ export function createTown(o) {
     wtex.offset.x = (t / 4000) % 1; wtex.offset.y = (t / 6000) % 1; ltex.offset.x = (t / 5200) % 1; ltex.offset.y = (t / 7400) % 1;
     // 相機：坐在電影院座位上＝第一人稱（cinema.camera 接管）；否則是一般的環繞鏡頭（比賽中：開賽時轉到自己身後、拉遠並對準球場中央）
     const fpv = cinema ? cinema.camera(cam) : false;
-    if (!fpv) {
+        if (!fpv && inVenue) {
+      const Rv = { w: 148, d: 104, h: 40 }, ca = Math.abs(Math.cos(ang)), sa = Math.abs(Math.sin(ang)), cp = Math.cos(pit), sp = Math.sin(pit);
+      const halfW = Rv.w / 2 * ca + Rv.d / 2 * sa + 8, halfD = Rv.w / 2 * sa + Rv.d / 2 * ca + 8, tanV = Math.tan(cam.fov * Math.PI / 360), tanH = tanV * cam.aspect;
+      const halfV = halfD * sp + Rv.h * 0.6 * cp + 6, D = Math.max(halfW / tanH, halfV / tanV) * 1.22 / Z;
+      const fl = clamp((Z - 1.2) / 1.2, 0, 1), tx = PLAZA.x + (pos.x - PLAZA.x) * fl, tz = PLAZA.y + (pos.y - PLAZA.y) * fl;
+      cam.position.set(tx + Math.sin(ang) * cp * D, 6 + sp * D, tz + Math.cos(ang) * cp * D); cam.lookAt(tx, 6, tz); cam.updateMatrixWorld(); venueCut();
+    } else if (!fpv) {
+
       const fc = court ? court.camFocus() : null; if (fc) lastFc = fc;
       if (fc && !hadFocus) { const tg = court.side() === 1 ? -Math.PI / 2 : Math.PI / 2; angT = tg + Math.PI * 2 * Math.round((angT - tg) / (Math.PI * 2)); pitT = Math.max(pitT, 0.8); }
       hadFocus = !!fc; fbl += ((fc ? 1 : 0) - fbl) * 0.12; if (!fc && fbl < 0.01) fbl = 0;
@@ -904,7 +911,8 @@ export function createTown(o) {
       const D = ((drv ? 270 : 210) + 100 * fbl) / Z, cp = Math.cos(pit), sp = Math.sin(pit);
       cam.position.set(cx0 + Math.sin(ang) * cp * D, 10 + ev + sp * D, cz0 + Math.cos(ang) * cp * D); cam.lookAt(cx0 - Math.sin(ang) * 14, 6 + ev, cz0 - Math.cos(ang) * 14); cam.updateMatrixWorld();
     }
-    sun.position.set(pos.x + 120, 240, pos.y + 90); sun.target.position.set(pos.x, 0, pos.y); sun.target.updateMatrixWorld();
+    const sx0 = inVenue ? PLAZA.x : pos.x, sz0 = inVenue ? PLAZA.y : pos.y; sun.position.set(sx0 + 120, 240, sz0 + 90); sun.target.position.set(sx0, 0, sz0); sun.target.updateMatrixWorld();
+
     // 箭頭與名牌
     const bn = Math.sin(t / 250) * 1.6;
     for (const { ob, m, top } of markers) {
@@ -917,7 +925,7 @@ export function createTown(o) {
     for (const l of houseLabels) place(l.el, l.x, l.y, l.z, Math.hypot(pos.x - l.x, pos.y - l.z) < 380 && (!inVenue || pinV(l.x, l.z)));
     if (myEl) place(myEl, pos.x, (drv ? 24 : 21) + ev, pos.y);
     if (compass) compass.firstElementChild.style.transform = `rotate(${ang}rad)`;
-    wxFx.update(dt, cam, !!fpv); lamps.update(wxFx.lamp(), pos.x, pos.y);
+    wxFx.update(dt, cam, !!fpv || inVenue); lamps.update(wxFx.lamp(), pos.x, pos.y);
     renderer.render(scene, cam);
   }
 

@@ -422,7 +422,7 @@ function startLoop() {
       look: () => look(state.equipped), deco: () => state.deco | 0, cats: () => cats, allowed, openCat, openView };
     if (zone === "town") {
       fishLoad(); selfHouse(); startPresence();
-      world = createTown({ ...base, scenes: SCENES, uid: user.uid, myName: user.displayName || "我", houses: houseList, houseVer: () => houseVer + ":" + sceneOf(rank) + ":" + (state.deco | 0) + ":" + parkedIds().join(","), others: othersNow, report, enterHome: () => setZone("home", "house"), spawn: spawnAt,
+      world = createTown({ ...base, db, scenes: SCENES, uid: user.uid, myName: user.displayName || "我", houses: houseList, houseVer: () => houseVer + ":" + sceneOf(rank) + ":" + (state.deco | 0) + ":" + parkedIds().join(","), others: othersNow, report, enterHome: () => setZone("home", "house"), spawn: spawnAt,
         note, catchFish, fishCount: () => basket.length, fishValue, sellFish, openFish, award ,
         fruity: { uid: user.uid, info: fruityInfo, start: fruityStart, watchAd: fruityWatchAd, reward: fruityReward, ask },
         npc: { daily, goTask, openMenu: t => openMenu(t), goPlace: k => go(k) },

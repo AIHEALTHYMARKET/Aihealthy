@@ -856,6 +856,7 @@ export function createTown(o) {
     if (fruity) fruity.update(t, Date.now());
     if (npc) npc.update(t, Date.now());
     if (cinema) cinema.update(t, Date.now());
+    if (meeting) meeting.update(t, Date.now(), Math.hypot(pos.x - PLAZA.x, pos.y - PLAZA.y));
     if (myRig) myRig.root.visible = !(cinema && cinema.fp());      // 第一人稱看電影時，不畫自己的貓咪（免得擋住鏡頭）
     if (Math.hypot(pos.x - PLAZA.x, pos.y - PLAZA.y) < 600) anims.forEach(f => f(t));
     if (Math.hypot(pos.x - LAKE.x, pos.y - LAKE.y) < 520) lakeAnims.forEach(f => f(t));
@@ -954,6 +955,12 @@ export function createTown(o) {
 
   /* 建立場館音樂（只建立一次；沒有 o.music 時 createMusic 回傳 null，整個功能不啟用）。左下角 #gMusic 是開關按鈕。 */
   music = createMusic({ api: o.music, btn: root.querySelector("#gMusic") });
+  /* 公共會議室視訊：畫面合成後貼在投影幕前面（有人開會時才顯示，沒人時仍是原本的投影幕） */
+  if (o.db) {
+    meeting = createMeeting({ db: o.db, uid: o.uid, name: o.myName, uiRoot: root, note: m => o.note(m) });
+    const [scx, scz] = W(541, 40);
+    meeting.attach(scene, { x: scx, y: 27, z: scz + 3, w: 46 });
+  }
 
   myEl = mkLabel(o.myName || "我", "who me");
   build();
@@ -981,7 +988,8 @@ export function createTown(o) {
       if (npc) { npc.destroy(); npc = null; } if (npcG) scene.remove(npcG);
       if (cinema) { cinema.destroy(); cinema = null; } if (cinG) scene.remove(cinG);
       if (music) { music.destroy(); music = null; }
-      peers.forEach(e => { if (e.rig) { scene.remove(e.rig.root); free3(e.rig.root); } removeCar(e); if (e.rod) { scene.remove(e.rod); freeRod(e.rod); } e.el.remove(); }); peers.clear();
+      if (meeting) { meeting.destroy(); meeting = null; }
+       peers.forEach(e => { if (e.rig) { scene.remove(e.rig.root); free3(e.rig.root); } removeCar(e); if (e.rod) { scene.remove(e.rod); freeRod(e.rod); } e.el.remove(); }); peers.clear();
       fx.forEach(f => { scene.remove(f.m); free3(f.m); }); fx = [];
       if (myRod) { scene.remove(myRod); freeRod(myRod); }
       houseLabels.forEach(l => l.el.remove()); myEl?.remove(); if (myRig) free3(myRig.root);

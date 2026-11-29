@@ -587,12 +587,26 @@ export function createTown(o) {
     }
     if (b.home) return { name: "我的家", acts: [{ label: "回家", fn: () => o.enterHome() }] };
     if (b.seat) {
-      if (sitting === b) { const sc = info(screenOb), acts = [{ label: "起身", fn: stand }]; if (sc) acts.push({ label: (sc.lock ? "申請進入：" : "投影幕：") + sc.name, fn: sc.acts[0].fn }); return { name: `座位 ${b.seat}・開會中`, acts }; }
+      if (sitting === b) {
+        const sc = info(screenOb), acts = [{ label: "起身", fn: stand }];
+        if (meeting) acts.push({ label: meeting.joined() ? "📹 回到會議" : "📹 視訊會議", fn: () => meeting.open() });
+        if (sc && sc.catName) acts.push({ label: (sc.lock ? "申請進入：" : "學習：") + sc.catName, fn: sc.learn });
+        return { name: `座位 ${b.seat}・開會中`, acts };
+      }
+
       if (taken(b.seat)) return null;
       return { name: `座位 ${b.seat}`, acts: [{ label: "坐下開會", fn: () => { walkTo(b.sx, b.sy); pendingSit = b; } }] };
     }
-    if (b.screen) { const cat = screenCat(); if (!cat) return null; const lock = !o.allowed(cat); return { name: cat.name, lock, acts: [{ label: lock ? "申請進入" : "進入學習", fn: () => o.openCat(cat.id) }] }; }
-    if (b.fishspot) {
+    if (b.screen) {
+      const cat = screenCat(), lock = cat ? !o.allowed(cat) : false, acts = [];
+      const learn = cat ? () => o.openCat(cat.id) : null;
+      if (meeting) acts.push({ label: meeting.joined() ? "📹 回到會議" : "📹 視訊會議", fn: () => meeting.open() });
+      if (cat) acts.push({ label: lock ? "申請進入" : "進入學習", fn: learn });
+      if (!acts.length) return null;
+      return { name: meeting ? "📺 投影幕・公共會議室" : cat.name, lock: !meeting && lock, catName: cat ? cat.name : "", learn, acts };
+    }
+
+     if (b.fishspot) {
       if (fs && fs.spot === b) return fs.phase === "bite"
         ? { name: "🐟 魚上鉤了！快拉竿！", acts: [{ label: "拉竿！", fn: reel }, { label: "收竿", fn: stopFish }] }
         : { name: "🎣 釣魚中・等待魚上鉤…", acts: [{ label: "收竿", fn: stopFish }] };

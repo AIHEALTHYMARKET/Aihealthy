@@ -237,6 +237,31 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
+    // ───────── 皇家電影院場次（管理員在後台貼影片連結＋設定開播時間） ─────────
+    // 每一場一份文件（ID 由系統產生）：
+    //   title : 片名（最多 60 字）
+    //   src   : 影片來源，"yt:影片ID"（YouTube）或 https 開頭的 mp4／webm 直連網址（最多 500 字）
+    //   start : 開始播放時間（毫秒時間戳）
+    //   dur   : 片長（分鐘，0＝不指定，由播放器自行判斷結束）
+    // 所有登入者可讀（電影院要顯示場次與自動播放）；只有管理員能新增／修改／刪除。
+    match /cinemaShows/{showId} {
+      allow read: if signedIn();
+      allow create, update: if isAdmin()
+        && request.resource.data.keys().hasOnly(["title", "src", "start", "dur", "createdAt"])
+        && request.resource.data.title is string
+        && request.resource.data.title.size() >= 1
+        && request.resource.data.title.size() <= 60
+        && request.resource.data.src is string
+        && request.resource.data.src.size() >= 4
+        && request.resource.data.src.size() <= 500
+        && request.resource.data.start is number
+        && request.resource.data.start > 0
+        && request.resource.data.get('dur', 0) is number
+        && request.resource.data.get('dur', 0) >= 0
+        && request.resource.data.get('dur', 0) <= 1000;
+      allow delete: if isAdmin();
+    }
+
     // ───────── 網站設定（品牌 Logo） ─────────
     // Logo 要顯示在登入頁，所以未登入也要能讀；只有管理員能寫，且只能是兩張不太大的圖片字串。
     match /settings/{settingId} {

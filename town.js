@@ -105,7 +105,12 @@ function pavilionGroup(T, anims) {
   for (const xx of [x0, x1]) b.box("#f6d365", 1.8, 1.8, z1 - z0, xx, eh - 1, 0);
   const mat = MAT.clone(); mat.transparent = true; mat.side = THREE.DoubleSide;
   const rm = b.mesh(mat, false); rm.castShadow = false; g.add(rm);
-  return { g, mat };
+    const walls = new THREE.Group(), wl = [], wm = new THREE.MeshLambertMaterial({ color: "#eadbb0" }), wg0 = new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0);
+  [[0, -62.5, 184, 3, 0, -1], [0, 62.5, 184, 3, 0, 1], [-89.5, 0, 3, 124, -1, 0], [89.5, 0, 3, 124, 1, 0]].forEach(([x, z, w, d, nx, nz]) => {
+    const m = new THREE.Mesh(wg0, wm); m.scale.set(w, 46, d); m.position.set(x, 3, z); m.receiveShadow = true; walls.add(m); wl.push({ mesh: m, nx, nz, h: 46 });
+  });
+  walls.userData.list = wl; walls.visible = false; g.add(walls);
+  return { g, mat, walls };
 }
 
 /* 釣竿（竿、釣線、浮標）：update(貓咪座標、面向、浮標座標、時間、是否咬餌) */
@@ -190,6 +195,31 @@ export function createTown(o) {
 
   const mapCache = new Map();
   const mapFor = (tier, deco) => { const k = tier + "|" + deco; let m = mapCache.get(k); if (!m) { m = buildMap(tier, [], deco, true); mapCache.set(k, m); } return m; };
+
+  /* 公共會議室室內模式 */
+  const INT_BG = new THREE.Color("#1d2536");
+  let inVenue = false, venueTarget = false, venueT = 0, saveV = null, hid = [], pavG = null, pavWalls = null, cutV = "";
+  const pinV = (x, z) => Math.abs(x - PLAZA.x) < 72 && Math.abs(z - PLAZA.y) < 52;
+  function hideOutdoors() {
+    hid.forEach(m => { m.visible = true; }); hid = [];
+    const gs = [courtG, fruG, npcG, cinG];
+    if (!inVenue) { if (pavWalls) pavWalls.visible = false; gs.forEach(g => { if (g) g.visible = true; }); return; }
+    if (worldG) worldG.children.forEach(ch => { if (ch.visible && ch !== pavG && !ch.userData.keep) { ch.visible = false; hid.push(ch); } });
+    gs.forEach(g => { if (g) g.visible = false; });
+    if (pavWalls) pavWalls.visible = true;
+  }
+  function applyVenue(on) {
+    if (on && !inVenue) { saveV = { pitT, Zt }; pitT = pit = Math.max(pitT, 0.9); Zt = Z = 1; ang = angT; }
+    else if (!on && inVenue && saveV) { pitT = pit = saveV.pitT; Zt = Z = saveV.Zt; ang = angT; saveV = null; }
+    inVenue = on; hideOutdoors();
+    scene.background = on ? INT_BG : SKYC; scene.fog = on ? null : FOGO;
+    root.classList.toggle("in-venue", on); near = null; cutV = ""; prompt();
+  }
+  function venueCut() {
+    if (!pavWalls) return; const L = pavWalls.userData.list, cdx = Math.sin(ang), cdz = Math.cos(ang); let sg = "";
+    L.forEach(w => { sg += (w.nx * cdx + w.nz * cdz) > 0.25 ? "1" : "0"; });
+    if (sg === cutV) return; cutV = sg; L.forEach((w, i) => { w.mesh.scale.y = sg[i] === "1" ? 4 : w.h; });
+  }
 
   const mkLabel = (txt, cls) => { const el = document.createElement("span"); el.className = "g-tag " + cls; el.textContent = txt; o.tagsEl.appendChild(el); return el; };
   const place = (el, x, y, z, show = true) => { v3.set(x, y, z).project(cam); const vis = show && v3.z < 1 && Math.abs(v3.x) < 1.05 && Math.abs(v3.y) < 1.05; el.style.display = vis ? "" : "none"; if (vis) { el.style.left = ((v3.x * 0.5 + 0.5) * 100) + "%"; el.style.top = ((-v3.y * 0.5 + 0.5) * 100) + "%"; } };

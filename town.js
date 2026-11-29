@@ -959,7 +959,7 @@ export function createTown(o) {
   if (o.db) {
     meeting = createMeeting({ db: o.db, uid: o.uid, name: o.myName, uiRoot: root, note: m => o.note(m) });
     const [scx, scz] = W(541, 40);
-    meeting.attach(scene, { x: scx, y: 27, z: scz + 3, w: 46 });
+    meeting.attach(scene, { x: scx, y: 23.2, z: scz + 1.7, w: 45.5 });
   }
 
   myEl = mkLabel(o.myName || "我", "who me");

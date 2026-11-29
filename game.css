@@ -99,3 +99,11 @@ html[data-theme="dark"] .g-task>span{background:#243249}
 @media(max-width:760px){.g-goto button{padding:8px;font-size:12px}}
 .g-goto{overflow-x:auto;justify-content:safe center;scrollbar-width:none}
 .g-goto::-webkit-scrollbar{display:none}
+
+/* 社區任務官 NPC（npc.js）：頭上的對話泡泡。tags 容器本身不接收點擊，泡泡要開啟 pointer-events 才能點「繼續」 */
+.g-bubble{position:absolute;transform:translate(-50%,-100%);margin-top:-10px;width:max-content;max-width:min(250px,72%);background:#fffdf5;color:#2a2438;border:2px solid #f6c445;border-radius:14px;padding:9px 14px 9px 12px;font-size:13px;font-weight:800;line-height:1.55;text-align:left;white-space:normal;word-break:break-word;box-shadow:0 6px 18px #0006;pointer-events:auto;cursor:pointer;z-index:4}
+.g-bubble:after{content:"";position:absolute;left:50%;bottom:-9px;margin-left:-7px;border:7px solid transparent;border-top-color:#f6c445;border-bottom:0}
+.g-bubble.tease{pointer-events:none;cursor:default;font-size:12px;opacity:.96}
+.g-bubble .g-br{visibility:hidden}
+.g-bubble .g-bn{position:absolute;right:7px;bottom:2px;font-style:normal;font-size:10px;color:#e0a92e;animation:gbn .9s infinite}
+@keyframes gbn{50%{opacity:.25}}

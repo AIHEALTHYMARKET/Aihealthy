@@ -3,6 +3,7 @@ import { doc, getDoc, setDoc, addDoc, updateDoc, deleteDoc, collection, getDocs,
 import { createWorld, drawChar, drawPlant, drawCarPreview, PLANTS, PLANT_BY, SLOTS, PLOT_COUNT, CARS, CAR_BY } from "./world.js";
 import { createTown } from "./town.js";
 import { weatherLabel } from "./weather.js";
+import { parseCinemaLink } from "./cinema.js";
 
 /* ═════════ 設定（可自行調整）═════════ */
 // 安麗獎銜：順序即等級（0＝尚未取得獎銜）。請依實際制度增減。
@@ -58,6 +59,7 @@ let user = null, admin = false, state = null, rank = 0, rewards = [], myReqs = [
 let adCat = null, adLessons = [], doneMap = {};   // 裝潢廣告：指定分類、其課程、我已學完的課程
 let frCat = null, frLessons = [];   // 水果遊戲庭：指定廣告分類與其課程
 let dqPool = [], progDone = {}, noteLen = {}, dqLoaded = false;   // 每日任務：任務池（我讀得到的）、我已學完的單元、各單元筆記字數
+let cinShows = [], cinSig = "", clockOff = 0;   // 皇家電影院：場次（內容沒變就不換陣列）、與伺服器時間的差（毫秒）
 let cats = [], access = {};           // 場景用：學習分類與我的分類權限
 let world = null, worldCanvas = null, waterT = 0, noteT = 0;
 let tab = "style", slotTab = "breed", saveT = null, dirty = false, pend = { coins: 0, earn: 0 };
@@ -77,7 +79,7 @@ const defaults = () => ({
 });
 export function init(o) { ({ db, toast, esc, run } = o); }
 export function reset() { stopPresence(); resMap.clear(); onMap.clear(); zone = "town"; clearInterval(waterT);
-; world?.destroy(); world = null; worldCanvas = null; user = null; admin = false; state = null; rank = 0; rewards = []; myReqs = []; cats = []; access = {}; adCat = null; adLessons = []; doneMap = {}; frCat = null; frLessons = []; dqPool = []; progDone = {}; noteLen = {}; dqLoaded = false; pend = { coins: 0, earn: 0 }; dirty = false; const st = document.querySelector("#view-game .game-stage"); if (st) st.innerHTML = ""; }
+; world?.destroy(); world = null; worldCanvas = null; user = null; admin = false; state = null; rank = 0; rewards = []; myReqs = []; cats = []; access = {}; adCat = null; adLessons = []; doneMap = {}; frCat = null; frLessons = []; dqPool = []; progDone = {}; noteLen = {}; dqLoaded = false; cinShows = []; cinSig = ""; pend = { coins: 0, earn: 0 }; dirty = false; const st = document.querySelector("#view-game .game-stage"); if (st) st.innerHTML = ""; }
 const ensureDay = () => { if (state.day?.d !== today()) { state.day = { d: today(), lessons: 0, notes: 0, listenCoins: 0 }; dirty = true; } };
 
 // 遊戲畫面內的提示訊息（不在遊戲畫面時，退回使用全站提示）
@@ -134,6 +136,7 @@ export async function load(u, isAdm) {
   await loadAds();
   await loadFruityAds();
   await loadDaily();
+  syncClock(); await loadCinema();
   ensureDay(); pickDaily(); checkDaily(false); dailyLogin(); rankBonus();
   if (dirty) schedule();
   paintHud(); if (gameOpen()) paintPanel();
@@ -206,6 +209,27 @@ export function listenTick() {
   state.day.listenCoins += n; dirty = true;
   award(n, "專心收聽");
 }
+
+/* ═════════ 皇家電影院：場次存在 Firestore cinemaShows，時間用「伺服器校正過的時間」，大家同步 ═════════
+   ・場次：{ title, src("yt:影片ID" 或 https 直連網址), start(毫秒), dur(分鐘，0＝不指定) }
+   ・提供給 town.js → cinema.js：{ shows(), now(), reload() }
+   ・校正時間：讀取自己網站回應標頭的 Date，算出本機時鐘與伺服器的差，避免每個人手機時間不同造成不同步。 */
+async function syncClock() {
+  try {
+    const t0 = Date.now(), r = await fetch(location.href.split("#")[0], { method: "HEAD", cache: "no-store" }), t1 = Date.now();
+    const sv = Date.parse(r.headers.get("date") || "");
+    if (sv) { const off = sv + (t1 - t0) / 2 - t1; clockOff = Math.abs(off) < 12 * 3600e3 ? off : 0; }
+  } catch (_) { /* 取不到就用本機時間 */ }
+}
+async function loadCinema() {
+  try {
+    const s = await getDocs(collection(db, "cinemaShows"));
+    const arr = s.docs.map(d => { const v = d.data(); return { id: d.id, title: String(v.title || ""), src: String(v.src || ""), start: Number(v.start), dur: Number(v.dur) || 0 }; })
+      .filter(x => x.src && x.start > 0).sort((a, b) => a.start - b.start).slice(-200);
+    const sig = JSON.stringify(arr); if (sig !== cinSig) { cinSig = sig; cinShows = arr; }
+  } catch (e) { console.warn("讀取電影院場次失敗（Firestore Rules 可能尚未更新）", e.code || e.message); }
+}
+const cinemaApi = { shows: () => cinShows, now: () => Date.now() + clockOff, reload: loadCinema };
 
 /* ═════════ 每日任務（社區任務官 NPC 與「每日任務」選單共用）═════════
    ・後台勾選「任務池」（lessons.dailyTask＝true；categories.dailyCount＝該分類任務池數量，讓學員知道有沒有設定）。
@@ -348,7 +372,7 @@ function ensureStage() {
 <div class="g-rot"><button type="button" data-rot="-1" aria-label="向左轉">⟲</button><button type="button" id="gCompass" aria-label="回到預設視角"><i>▲</i></button><button type="button" data-rot="1" aria-label="向右轉">⟳</button></div>
 <button type="button" class="g-menubtn" id="gMenuBtn">☰ 選單</button>
 <div id="gPrompt" class="g-prompt hidden"></div>
-<div class="g-goto"><button type="button" data-go="town">🏘 住宅區</button><button type="button" data-go="npc">📋 任務官</button><button type="button" data-go="house">🏠 我的家</button><button type="button" data-go="garden">🌷 花園</button><button type="button" data-go="meeting">🏛 會議室</button><button type="button" data-go="lake">🎣 湖畔</button><button type="button" data-go="court">🏓 球場</button><button type="button" data-go="fruity">🍉 遊戲庭</button><button type="button" data-go="car">🚗 我的車</button></div>
+<div class="g-goto"><button type="button" data-go="town">🏘 住宅區</button><button type="button" data-go="npc">📋 任務官</button><button type="button" data-go="house">🏠 我的家</button><button type="button" data-go="garden">🌷 花園</button><button type="button" data-go="meeting">🏛 會議室</button><button type="button" data-go="lake">🎣 湖畔</button><button type="button" data-go="court">🏓 球場</button><button type="button" data-go="cinema">🎬 電影院</button><button type="button" data-go="fruity">🍉 遊戲庭</button><button type="button" data-go="car">🚗 我的車</button></div>
 <div id="gSheet" class="g-sheet hidden"></div>
 <div id="gMenu" class="g-menu hidden"><div class="g-menu-head"><b>🏡 我的家園</b><button type="button" id="gMenuX" aria-label="關閉選單">×</button></div><div class="g-menu-body"><div id="gPanel"></div><div class="game-rank"><div class="bar"><i id="gRankBar"></i></div><span id="gNext"></span></div></div></div>
 <div id="gDlg" class="g-dlg hidden"></div>
@@ -385,6 +409,7 @@ function startLoop() {
         note, catchFish, fishCount: () => basket.length, fishValue, sellFish, openFish, award ,
         fruity: { uid: user.uid, info: fruityInfo, start: fruityStart, watchAd: fruityWatchAd, reward: fruityReward, ask },
         npc: { daily, goTask, openMenu: t => openMenu(t), goPlace: k => go(k) },
+        cinema: cinemaApi,
         pickle: createPickle({ db, uid: user.uid, name: (user.displayName || "學員").slice(0, 12), note, reward: pickleReward })
 });
       spawnAt = "";
@@ -484,7 +509,7 @@ function setZone(z, spawn) {
 }
 function go(k) {
   if (k === "town") { zone === "town" ? world.goto("house") : setZone("town"); }
-  else if (k === "meeting" || k === "lake" || k === "car" || k === "court" || k === "fruity" || k === "npc") { zone === "town" ? world.goto(k) : setZone("town", k); }
+  else if (k === "meeting" || k === "lake" || k === "car" || k === "court" || k === "fruity" || k === "npc" || k === "cinema") { zone === "town" ? world.goto(k) : setZone("town", k); }
   else { zone === "home" ? world.goto(k) : setZone("home", k); }
 }
 
@@ -699,6 +724,7 @@ function paintTasks() {
     ${row(false, "照顧花園", `水桶最多 ${WATER_MAX} 滴、每 3 小時補滿；到花園種花種樹、澆水，成熟後收成賺 coin（水越多的植物賺越多）`)}
     ${row(false, "開車兜風", "走到停車位的車旁按「上車開走」，點地面前往；按「下車」把車停在原地")}
     ${row((d.fyPlays | 0) > 0, "水果合成遊戲庭", `住宅區的遊戲庭，每天免費 ${FR_FREE} 次，合成大西瓜獲勝可得 coin（今天已玩 ${d.fyPlays | 0} 次）`)}
+    ${row(false, "皇家電影院", "住宅區的電影院，依管理員安排的場次，坐到座位上時間一到就自動播放")}
   </div>
   <p class="eyebrow" style="margin:18px 0 6px">房子升級一覽</p><div class="g-ladder">${SCENES.map((s, i) => `<div class="g-rung${i === cur ? " now" : i < cur ? " past" : ""}"><span>${i <= cur ? "★" : "☆"}</span><div><b>${esc(s.name)}</b><small style="display:block;margin:3px 0 0">${esc(s.perks)}</small></div><small>${i ? "需「" + esc(RANKS[i * 2 - 1]) + "」" : "初始"}</small></div>`).join("")}</div>
   <p class="eyebrow" style="margin:18px 0 6px">獎銜</p><div class="g-ladder">${RANKS.map((n, i) => `<div class="g-rung${i === rank ? " now" : i < rank ? " past" : ""}"><span>${i <= rank ? "★" : "☆"}</span><b>${esc(n)}</b><small>${i ? "晉升獎勵 " + 100 * i + " coin" : ""}</small></div>`).join("")}</div>
@@ -710,17 +736,25 @@ export async function renderAdmin() {
   const box = $("gameAdminBody"); if (!box || !admin) return;
   box.innerHTML = "<div class='empty-state'>載入中…</div>";
   try {
-    const [us, rk, rw, rq, ll] = await Promise.all([getDocs(collection(db, "users")), getDocs(collection(db, "memberRanks")), getDocs(collection(db, "gameRewards")), getDocs(collection(db, "rewardRequests")), getDocs(collection(db, "lessons"))]);
+    const [us, rk, rw, rq, ll, cn] = await Promise.all([getDocs(collection(db, "users")), getDocs(collection(db, "memberRanks")), getDocs(collection(db, "gameRewards")), getDocs(collection(db, "rewardRequests")), getDocs(collection(db, "lessons")), getDocs(collection(db, "cinemaShows")).catch(() => null)]);
     const ranks = {}; rk.forEach(d => ranks[d.id] = d.data().rank | 0);
     const users = us.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => String(a.name || a.email).localeCompare(String(b.name || b.email)));
     const rws = rw.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => (a.cost || 0) - (b.cost || 0));
     const reqs = rq.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => secs(b.requestedAt) - secs(a.requestedAt));
     const allLessons = ll.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => sortKey(a) - sortKey(b));
+    const shows = cn ? cn.docs.map(d => ({ id: d.id, ...d.data() })).filter(x => x.start > 0).sort((a, b) => b.start - a.start) : [];
     const recent = reqs.slice(0, 50);
     const when = t => secs(t) ? new Date(secs(t) * 1000).toLocaleString("zh-TW", { hour12: false }) : "";
+    const whenMs = ms => new Date(ms).toLocaleString("zh-TW", { hour12: false });
+    const nowMs = Date.now() + clockOff;
     const rankOpts = sel => RANKS.map((n, i) => `<option value="${i}" ${i === sel ? "selected" : ""}>${esc(n)}</option>`).join("");
     const slotLabel = s => s.label + (s.minTier ? `（${SCENES[s.minTier].name}起）` : "");
+    const showState = s => { const end = s.dur > 0 ? s.start + s.dur * 60000 : null; return s.start > nowMs ? "⏳ 尚未開演" : end && nowMs >= end ? "✔ 已結束" : "▶ 放映中／最近一場"; };
     box.innerHTML = `
+    <div class="panel"><h3>🎬 皇家電影院場次</h3><p class="form-hint">貼上影片連結並設定開始播放時間。時間一到，坐在電影院座位上的學員畫面會<b>自動開始播放</b>，不需要按播放鍵；中途才入座的人會自動跳到目前進度。支援：YouTube 連結（需允許嵌入），或 https 開頭的 .mp4／.webm 直連網址。時間以你目前裝置的時區為準。</p>
+      <form id="cinForm" class="form-stack"><label>片名<input id="cnTitle" required maxlength="60" placeholder="例如：成功分享會"></label><label>影片連結<input id="cnLink" required placeholder="https://www.youtube.com/watch?v=... 或 https://.../video.mp4"></label><label>開始播放時間<input id="cnStart" type="datetime-local" required></label><label>片長（分鐘，選填；mp4 可不填，YouTube 播完會自動結束）<input id="cnDur" type="number" min="0" max="1000" placeholder="例如 45"></label><button class="btn btn-primary">新增場次</button></form>
+      <p class="eyebrow" style="margin:16px 0 6px">已安排的場次（共 ${shows.length} 場）</p>
+      ${shows.map(s => `<div class="admin-item"><div><b>${esc(s.title)}</b><small>${esc(whenMs(s.start))}${s.dur > 0 ? `・${s.dur} 分鐘` : ""}｜${showState(s)}</small><small style="word-break:break-all">${esc(String(s.src).replace(/^yt:/, "YouTube："))}</small></div><div class="admin-actions"><button class="mini-btn danger" data-cndel="${esc(s.id)}">刪除</button></div></div>`).join("") || "<div class='empty-state'>目前沒有場次。</div>"}</div>
     <div class="panel"><h3>每日學習任務池</h3><p class="form-hint">勾選要放進「每日任務」的學習單元。系統每天自動輪流挑 ${DAILY_N} 個給每位學員，已 100% 完成的單元不會再給；學員要學完單元並在該單元寫下超過 ${NOTE_MIN} 字筆記才算完成，全部完成後當天各項遊戲無限玩。勾選後立即儲存。（每天出幾個：改 game.js 最上方的 DAILY_N）</p>${cats.map(c => { const ls = allLessons.filter(l => l.categoryId === c.id); return `<p class="eyebrow" style="margin:14px 0 4px">${esc(c.name)}　<span style="color:#98a1af">${ls.filter(l => l.dailyTask).length}/${ls.length}</span></p>` + (ls.map(l => `<label class="check-row" style="padding:7px 0;font-size:13px"><input type="checkbox" data-dq="${esc(l.id)}" data-cat="${esc(c.id)}" ${l.dailyTask ? "checked" : ""}> ${esc(l.title)}</label>`).join("") || "<div class='empty-state'>此分類還沒有單元。</div>"); }).join("") || "<div class='empty-state'>尚未建立分類。</div>"}</div>
     <div class="panel"><h3>場景配置</h3><p class="form-hint">指定每個學習分類要放在地圖上的哪個位置。選「自動」會依專區分配（營養課程→廚房／溫室／風車，MP3→電腦桌／投影幕／客廳電視）。放不下的分類會出現在前院的「信箱」裡。</p>${cats.map(c => `<div class="member-row"><div><b>${esc(c.name)}</b><small>${c.type === "nutrition" ? "營養課程" : "MP3 聆聽學習"}</small></div><select class="g-rank-sel g-spot-sel" data-spot="${esc(c.id)}"><option value="">自動</option>${SLOTS.map(s => `<option value="${esc(s.key)}" ${c.spot === s.key ? "selected" : ""}>${esc(slotLabel(s))}</option>`).join("")}</select></div>`).join("") || "<div class='empty-state'>尚未建立分類。</div>"}</div>
     <div class="panel"><h3>房子裝潢廣告分類</h3><p class="form-hint">學員「看廣告」升級房子外觀時，要學的就是這個分類裡的檔案（每人每個檔案只能用一次、學過的不會再出現）。建議選「開放」分類，避免學員要先申請；選好後立即儲存。</p><select class="g-rank-sel g-spot-sel" id="adCatSel"><option value="">（未設定）</option>${cats.map(c => `<option value="${esc(c.id)}" ${c.decoAds ? "selected" : ""}>${esc(c.name)}</option>`).join("")}</select></div>
@@ -730,6 +764,20 @@ export async function renderAdmin() {
     <div class="panel"><h3>獎勵清單</h3>${rws.map(r => `<div class="admin-item"><div><b>${esc(r.title)}</b><small>${r.cost} coin${r.rankRequired ? "｜需「" + esc(RANKS[r.rankRequired]) + "」" : ""}｜${r.active === false ? "已下架" : "上架中"}</small></div><div class="admin-actions"><button class="mini-btn" data-rwtoggle="${esc(r.id)}" data-on="${r.active === false ? 1 : 0}">${r.active === false ? "上架" : "下架"}</button><button class="mini-btn danger" data-rwdel="${esc(r.id)}">刪除</button></div></div>`).join("") || "<div class='empty-state'>尚未建立獎勵。</div>"}</div></div>
     <div class="panel"><h3>學員獎銜</h3><p class="form-hint">選擇後立即儲存。學員重新整理後，房子會升級並獲得晉升 coin（每個獎銜只發一次）。</p>${users.map(u => `<div class="member-row"><div><b>${esc(u.name || "未提供名稱")}</b><small>${esc(u.email || "")}</small></div><select class="g-rank-sel" data-rankuid="${esc(u.id)}" data-email="${esc(u.email || "")}" data-name="${esc(u.name || "")}">${rankOpts(ranks[u.id] | 0)}</select></div>`).join("") || "<div class='empty-state'>還沒有學員。</div>"}</div>`;
     const again = () => renderAdmin();
+    // 電影院場次：新增／刪除
+    box.querySelector("#cinForm").onsubmit = async e => {
+      e.preventDefault();
+      const title = $("cnTitle").value.trim(), link = parseCinemaLink($("cnLink").value), start = new Date($("cnStart").value).getTime(), dur = Math.max(0, Math.min(1000, Number($("cnDur").value) || 0));
+      if (!title) { toast("請輸入片名"); return; }
+      if (!link) { toast("無法辨識影片連結：請貼 YouTube 網址，或 https 開頭的 .mp4／.webm 直連網址"); return; }
+      if (!(start > 0)) { toast("請設定開始播放時間"); return; }
+      const f = e.target;
+      await run(async () => { await addDoc(collection(db, "cinemaShows"), { title, src: link.src, start, dur, createdAt: serverTimestamp() }); f.reset(); await loadCinema(); await again(); }, "場次已新增");
+    };
+    box.querySelectorAll("[data-cndel]").forEach(b => b.onclick = async () => {
+      if (!confirm("確定刪除這個場次？")) return;
+      await run(async () => { await deleteDoc(doc(db, "cinemaShows", b.dataset.cndel)); await loadCinema(); await again(); }, "場次已刪除");
+    });
     // 任務池：勾選＝lessons.dailyTask；同時把該分類的任務數寫到 categories.dailyCount，學員才知道有沒有設定
     box.querySelectorAll("[data-dq]").forEach(cb => cb.onchange = () => run(async () => {
       const lid = cb.dataset.dq, cid = cb.dataset.cat;
@@ -739,7 +787,6 @@ export async function renderAdmin() {
       await updateDoc(doc(db, "categories", cid), { dailyCount: n });
       const c = cats.find(x => x.id === cid); if (c) c.dailyCount = n;
       await loadDaily(); pickDaily();
-      const lab = cb.closest(".panel").querySelectorAll(".eyebrow"); void lab;
     }, "已更新任務池"));
     box.querySelectorAll("[data-spot]").forEach(s => s.onchange = () => run(async () => {
       await updateDoc(doc(db, "categories", s.dataset.spot), { spot: s.value });

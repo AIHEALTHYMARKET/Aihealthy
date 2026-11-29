@@ -24,6 +24,8 @@ import { createCinema, cinemaElev, CIN, CIN_STAND } from "./cinema.js";
 import { createWeatherFx } from "./weather.js";
 import { createLamps } from "./lamps.js";
 import { createMusic } from "./music.js";
+import { createMeeting } from "./meeting.js";
+
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const r1 = v => Math.round(v * 10) / 10;
@@ -184,6 +186,8 @@ export function createTown(o) {
   let cinema = null, cinG = null; const cinReg = { solids: [], proxies: [], markers: [], labels: [] };
   // 場館音樂（music.js，只建立一次；o.music 由 game.js 提供，沒有就不啟用）
   let music = null;
+  let meeting = null;   // 公共會議室視訊（meeting.js）
+
   const mapCache = new Map();
   const mapFor = (tier, deco) => { const k = tier + "|" + deco; let m = mapCache.get(k); if (!m) { m = buildMap(tier, [], deco, true); mapCache.set(k, m); } return m; };
 

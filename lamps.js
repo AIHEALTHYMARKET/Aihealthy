@@ -75,7 +75,7 @@ export function createLamps(scene) {
   }
   function update(v, fx, fz) {
     v = Math.max(0, Math.min(1, v || 0));
-    bulb.color.copy(cOff).lerp(cOn, v); haloMat.opacity = 0.55 * v; sMat.opacity = 0.2 * v; spMat.opacity = 0.2 * v;
+    bulb.color.copy(cOff).lerp(cOn, v); haloMat.opacity = 0.55 * v; sMat.opacity = 0.5 * v; spMat.opacity = 0.2 * v;
     halo.visible = v > 0.01; if (ribbon) ribbon.visible = v > 0.01; if (spots) spots.visible = v > 0.01;
     if (v < 0.01 || !pts.length) { lights.forEach(l => { l.intensity = 0; }); return; }
     const best = [];

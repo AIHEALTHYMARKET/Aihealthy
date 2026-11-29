@@ -11,6 +11,8 @@
    ・社區任務官 NPC「小喵」：中央廣場南側（npc.js）。頭上對話泡泡一句一句提醒每日任務（學習任務＋賺 coin 擴建家園），可直接前往指定任務頁。
    ・皇家電影院：廣場正東方、離廣場約 600（cinema.js）。宮殿外觀、20 個座位；場次由管理員在後台設定，時間到自動播放；
      坐下後切成第一人稱視角（看得到銀幕、牆面與前排椅背）。需要 game.js 提供 o.cinema = { shows(), now(), reload() }，沒有提供時不會建立電影院。
+   ・【新】場館音樂（music.js）：依所在場館播放管理員設定的音樂並自動循環（沒設定就沿用全區預設）；需要 game.js 提供
+     o.music = { tracks(), reload() }，沒有提供時不啟用；左下角 🔊（#gMusic）可開關。
    ・靠近的住戶才會建立 3D 模型，走遠會釋放，住戶多也不卡。 */
 import * as THREE from "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js";
 import { shade, vivid } from "./cat.js";
@@ -21,6 +23,7 @@ import { createNpc, NPC_STAND } from "./npc.js";
 import { createCinema, cinemaElev, CIN, CIN_STAND } from "./cinema.js";
 import { createWeatherFx } from "./weather.js";
 import { createLamps } from "./lamps.js";
+import { createMusic } from "./music.js";
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const r1 = v => Math.round(v * 10) / 10;
@@ -56,6 +59,8 @@ const heading = s => Math.PI / 2 + 0.38 * Math.sin(s / 380);
 const W = (lx, ly) => [PLAZA.x + (lx - PC.x) * PK, PLAZA.y + (ly - PC.y) * PK];
 const free3 = r => r.traverse(x => { x.geometry?.dispose?.(); });
 const hsh = s => { let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; };
+// 所在位置（areaOf 的名稱）→ 場館音樂代碼；沒列到的（街道、住戶的家…）都算 town＝全區預設
+const ZONE_KEY = { "皇家電影院": "cinema", "水果遊戲庭": "fruity", "匹克球場": "court", "中央廣場": "plaza", "公共會議室": "plaza", "湖畔": "lake" };
 // 南邊圍籬的缺口（讓街道可以直接走進庭院）
 const isGate = w => w.fence && w.horiz && w.cy > 700 && w.x1 > 292 && w.x0 < 348;
 
@@ -177,6 +182,8 @@ export function createTown(o) {
   let npc = null, npcG = null; const npcReg = { solids: [], proxies: [], markers: [], labels: [] };
   // 皇家電影院（cinema.js，同樣只建立一次；o.cinema 由 game.js 提供，沒有就不建立）
   let cinema = null, cinG = null; const cinReg = { solids: [], proxies: [], markers: [], labels: [] };
+  // 場館音樂（music.js，只建立一次；o.music 由 game.js 提供，沒有就不啟用）
+  let music = null;
   const mapCache = new Map();
   const mapFor = (tier, deco) => { const k = tier + "|" + deco; let m = mapCache.get(k); if (!m) { m = buildMap(tier, [], deco, true); mapCache.set(k, m); } return m; };
 
@@ -765,7 +772,7 @@ export function createTown(o) {
   }
 
   function frame(now) {
-    if (!c.offsetParent) { raf = 0; return; }
+    if (!c.offsetParent) { raf = 0; if (music) music.suspend(); return; }
     raf = requestAnimationFrame(frame);
     if (now - last < 22) return;
     const dt = Math.min(0.06, (now - last) / 1000); last = now; const t = Date.now() - T0; frameN++;
@@ -802,6 +809,8 @@ export function createTown(o) {
     { const sit = new Set(); for (const p of o.others()) if (p.mode === "sit") sit.add(p.seat); const occ = seats.concat(cinema ? cinema.seats : []).map(s => sit.has(s.seat) ? 1 : 0).join(""); if (occ !== lastOcc) { lastOcc = occ; prompt(); } }
     const inPav = Math.abs(pos.x - PLAZA.x) < 85 * PK + 12 && Math.abs(pos.y - PLAZA.y) < 58 * PK + 12;
     if (frameN % 8 === 0) { const an = areaOf(inPav); if (an !== areaName) { areaName = an; o.whereEl.textContent = "📍 " + an; } }
+    // 場館音樂：依所在場館播放；坐在電影院座位上看電影（第一人稱）時自動暫停
+    if (music) music.update(ZONE_KEY[areaName] || "town", !!(cinema && cinema.fp()));
     pavO += ((inPav ? 0.15 : 0.95) - pavO) * 0.18; if (pavMat) pavMat.opacity = pavO;
     manageLots(t, 2);
     // 我的角色
@@ -925,6 +934,9 @@ export function createTown(o) {
     cinReg.solids = cinReg.solids.map(r => (r[1] === zf + 5 && r[3] === zf + 13) ? [(r[0] + r[2]) / 2 - 1.5, zf + 7.5, (r[0] + r[2]) / 2 + 1.5, zf + 10.5] : r);
   }
 
+  /* 建立場館音樂（只建立一次；沒有 o.music 時 createMusic 回傳 null，整個功能不啟用）。左下角 #gMusic 是開關按鈕。 */
+  music = createMusic({ api: o.music, btn: root.querySelector("#gMusic") });
+
   myEl = mkLabel(o.myName || "我", "who me");
   build();
   {
@@ -941,8 +953,8 @@ export function createTown(o) {
   }
   manageLots(0, 99);
   return {
-    start() { if (!raf) { last = 0; lastBeat = 0; raf = requestAnimationFrame(frame); } },
-    stop() { cancelAnimationFrame(raf); raf = 0; },
+    start() { if (!raf) { last = 0; lastBeat = 0; raf = requestAnimationFrame(frame); } if (music) music.resume(); },
+    stop() { cancelAnimationFrame(raf); raf = 0; if (music) music.suspend(); },
     beat() { report(); },
     destroy() {
       cancelAnimationFrame(raf); raf = 0; ac.abort(); wxFx.destroy(); lamps.destroy();
@@ -950,6 +962,7 @@ export function createTown(o) {
       if (fruity) { fruity.destroy(); fruity = null; } if (fruG) scene.remove(fruG);
       if (npc) { npc.destroy(); npc = null; } if (npcG) scene.remove(npcG);
       if (cinema) { cinema.destroy(); cinema = null; } if (cinG) scene.remove(cinG);
+      if (music) { music.destroy(); music = null; }
       peers.forEach(e => { if (e.rig) { scene.remove(e.rig.root); free3(e.rig.root); } removeCar(e); if (e.rod) { scene.remove(e.rod); freeRod(e.rod); } e.el.remove(); }); peers.clear();
       fx.forEach(f => { scene.remove(f.m); free3(f.m); }); fx = [];
       if (myRod) { scene.remove(myRod); freeRod(myRod); }

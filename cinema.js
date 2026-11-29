@@ -1,8 +1,8 @@
 /* ═════════ 皇家電影院（住宅區）═════════
    ・宮殿外觀：金頂角塔、紅色屋頂＋金色圓頂、柱廊、紅地毯台階、門楣上的跑馬燈招牌（顯示現正放映）。
-   ・20 個座位（5 排 × 4 位，中間走道），地板由前往後微微升高。
-   ・走進電影院時，外牆與屋頂會變半透明讓你看見室內；坐上座位後切換成「第一人稱視角」：
-     看得到前方的大銀幕、兩側牆壁與前幾排的椅背，就像真的坐在戲院裡。
+   ・20 個座位（5 排 × 4 位，集中在正中央、無走道），地板由前往後微微升高。
+   ・走進電影院時，外牆與屋頂會完全淡出，只剩室內場館；坐上座位後切換成「第一人稱視角」：
+     銀幕左右撐滿畫面、椅背只佔下緣一小部分，播放時周圍場景自動調暗。
    ・場次由管理員在後台設定（連結＋開始時間）。時間一到，坐在座位上的人畫面會「自動開始播放」，
      中途才入座的人會自動跳到目前的進度（大家看到的畫面同步）。
    ・影片來源：YouTube 連結，或 https 開頭的 .mp4／.webm 直連網址。
@@ -17,10 +17,10 @@ export const CIN = { cx: 1760, cz: 75, w: 200, d: 130 };
 const CX = CIN.cx, CZ = CIN.cz, X0 = CX - CIN.w / 2, X1 = CX + CIN.w / 2, Z0 = CZ - CIN.d / 2, Z1 = CZ + CIN.d / 2;   // x 1660‥1860、z 10‥140
 export const CIN_STAND = { x: CX, y: Z1 + 16 };                 // 大門前站的位置
 export const CIN_IN = { x: CX, y: Z1 - 20 };                    // 走進大廳
-const WALL = 6, HW = 46, FH = 58, DOOR = 18, STAIR = 12, FLR = 0.04;
+const WALL = 6, HW = 54, FH = 58, DOOR = 18, STAIR = 12, FLR = 0.04;
 const ZS = Z0 + WALL + 1;                                       // 銀幕所在的 z
-const SC = { w: 71, h: 40, y0: 15 };                            // 銀幕大小（16:9）與離地高度
-const ROWS = [56, 70, 84, 98, 112], COLS = [-48, -27, 27, 48];   // 5 排 × 4 位，中間是走道
+const SC = { w: 84, h: 47.25, y0: 3 };                          // 銀幕大小（16:9）與離地高度
+const ROWS = [56, 70, 84, 98, 112], COLS = [-30, -10, 10, 30];   // 5 排 × 4 位，集中在正中央
 const SLOPE0 = 40, SLOPE = 0.08, ZL = ROWS[ROWS.length - 1], YMAX = (ZL - SLOPE0) * SLOPE;
 const EYE = 14.5, BASE_FOV = 35;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -56,6 +56,7 @@ function injectCss() {
   const s = document.createElement("style"); s.id = "cinCss";
   s.textContent = `.cin-screen{position:absolute;left:0;top:0;width:640px;height:360px;background:#000;transform-origin:0 0;overflow:hidden;pointer-events:none;display:none}
 .cin-screen iframe,.cin-screen video{width:640px;height:360px;border:0;display:block;background:#000;object-fit:contain}
+.cin-dim{position:absolute;inset:0;background:#000;opacity:0;transition:opacity .6s;pointer-events:none}
 .cin-btn{position:absolute;left:50%;transform:translateX(-50%);bottom:110px;z-index:6;border:0;border-radius:20px;padding:9px 16px;font-weight:800;font-size:13px;background:linear-gradient(135deg,#ffe03a,#f0a800);color:#3a2600;box-shadow:0 4px 14px #0008}
 .cin-list{position:absolute;inset:0;z-index:8;background:#0b0f1ff2;color:#fff;display:flex;flex-direction:column;padding:14px;gap:8px;border-radius:14px}
 .cin-list h3{margin:0;font-size:16px;display:flex;justify-content:space-between;align-items:center}
@@ -137,9 +138,7 @@ export function createCinema(ctx) {
   const flo = new Bld([CX, -1e5, CZ]), ib = new Bld(), seatB = new Bld();
   const xa = X0 + WALL, xb = X1 - WALL, yl = YMAX + FLR;
   flo.quad("#5b3a22", [xa, FLR, Z0 + WALL], [xb, FLR, Z0 + WALL], [xb, FLR, SLOPE0], [xa, FLR, SLOPE0]);                                         // 舞台
-  flo.quad("#7a1020", [xa, FLR, SLOPE0], [xb, FLR, SLOPE0], [xb, yl, ZL], [xa, yl, ZL]);                                                         // 紅地毯緩坡
-  flo.quad("#c9a45e", [CX - 18, FLR + 0.05, SLOPE0], [CX + 18, FLR + 0.05, SLOPE0], [CX + 18, yl + 0.05, ZL], [CX - 18, yl + 0.05, ZL]);          // 中間走道金邊
-  flo.quad("#9b1a2c", [CX - 15, FLR + 0.09, SLOPE0], [CX + 15, FLR + 0.09, SLOPE0], [CX + 15, yl + 0.09, ZL], [CX - 15, yl + 0.09, ZL]);
+  flo.quad("#7a1020", [xa, FLR, SLOPE0], [xb, FLR, SLOPE0], [xb, yl, ZL], [xa, yl, ZL]);                                                         // 紅地毯緩坡（座位集中，不再畫中間走道）
   flo.quad("#d8cba0", [xa, yl, ZL], [xb, yl, ZL], [xb, yl, Z1 - WALL], [xa, yl, Z1 - WALL]);                                                     // 大廳
   flo.quad("#a3162f", [CX - 16, yl + 0.05, ZL], [CX + 16, yl + 0.05, ZL], [CX + 16, yl + 0.05, Z1 + 0.2], [CX - 16, yl + 0.05, Z1 + 0.2]);       // 進門紅毯
   flo.quad("#a3162f", [CX - 16, yl + 0.05, Z1], [CX + 16, yl + 0.05, Z1], [CX + 16, FLR + 0.02, Z1 + STAIR], [CX - 16, FLR + 0.02, Z1 + STAIR]); // 台階紅毯（斜坡）
@@ -151,8 +150,8 @@ export function createCinema(ctx) {
     seatB.box(GOLD, 1.6, 6, 12, x - 8.3, y + 2, z); seatB.box(GOLD, 1.6, 6, 12, x + 8.3, y + 2, z); seatB.box(GOLD, 8, 1.4, 0.8, x, y + 12.6, z + 6.1);
   }));
   ib.box("#0c0c10", SC.w + 4, SC.h + 4, 1.6, CX, SC.y0 - 2, ZS - 0.9);                                                                          // 銀幕框
-  for (const sg of [-1, 1]) { ib.box("#8e1228", 15, HW - 8, 3.4, CX + sg * (SC.w / 2 + 10), 0, ZS + 0.4); ib.box(GOLD, 15, 2, 3.8, CX + sg * (SC.w / 2 + 10), 6, ZS + 0.4); for (let k = 0; k < 4; k++) ib.box("#6e0d1e", 1.2, HW - 8, 3.8, CX + sg * (SC.w / 2 + 10) - 5.5 + k * 3.7, 0, ZS + 0.5); }
-  ib.box("#8e1228", SC.w + 40, 9, 3.4, CX, HW - 14, ZS + 0.4); ib.box(GOLD, SC.w + 40, 1.6, 3.8, CX, HW - 15.4, ZS + 0.4);
+  for (const sg of [-1, 1]) { ib.box("#8e1228", 15, HW - 4, 3.4, CX + sg * (SC.w / 2 + 10), 0, ZS + 0.4); ib.box(GOLD, 15, 2, 3.8, CX + sg * (SC.w / 2 + 10), 6, ZS + 0.4); for (let k = 0; k < 4; k++) ib.box("#6e0d1e", 1.2, HW - 4, 3.8, CX + sg * (SC.w / 2 + 10) - 5.5 + k * 3.7, 0, ZS + 0.5); }
+  ib.box("#8e1228", SC.w + 40, 3, 3.4, CX, HW - 3.5, ZS + 0.4); ib.box(GOLD, SC.w + 40, 1.2, 3.8, CX, HW - 4.7, ZS + 0.4);                    // 上方布幔（在銀幕上緣之上）
   const CC = { x: X0 + 46, z: Z1 - 13 };                                                                                                          // 大廳櫃台（後排座椅後面）
   ib.box("#4a2a14", 48, 5, 10, CC.x, yl, CC.z); ib.box("#a3162f", 50, 1.4, 12, CC.x, yl + 5, CC.z);
   ib.cyl("#cfd6e0", 5, 14, CC.x - 14, yl + 6.4, CC.z); ib.ball("#ffe58a", 5.6, CC.x - 14, yl + 22, CC.z);                                         // 爆米花機
@@ -221,7 +220,10 @@ export function createCinema(ctx) {
   }
 
   /* ── 放映：YouTube／mp4 播放器，貼合銀幕位置（只在坐下時） ── */
-  const scr = document.createElement("div"); scr.className = "cin-screen"; ctx.canvas.after(scr);
+  // DOM 順序：3D 畫布 → 調暗層 → 影片（影片永遠在調暗層之上，不會被壓暗）
+  const scr = document.createElement("div"); scr.className = "cin-screen";
+  const dim = document.createElement("div"); dim.className = "cin-dim";
+  ctx.canvas.after(scr); ctx.canvas.after(dim);
   const hb = document.createElement("button"); hb.type = "button"; hb.className = "cin-btn hidden"; ctx.uiRoot.appendChild(hb);
   let pl = null, lastSeat = null, sitT = 0, fpOn = false, seatOb = null, reloadT = 0, btnMode = "";
   const expected = (sh, now) => Math.max(0, (now - sh.start) / 1000);
@@ -276,7 +278,8 @@ export function createCinema(ctx) {
   }
 
   /* ── 每幀 ── */
-  const shellTarget = () => { if (fpOn) return 0; const p = ctx.getPos(); return p.x > X0 + 2 && p.x < X1 - 2 && p.y > Z0 + 2 && p.y < Z1 + 3 ? 0.14 : 1; };
+  // 走進場館（在牆內）→ 外殼完全隱藏；在外面 → 完全顯示
+  const shellTarget = () => { if (fpOn) return 0; const p = ctx.getPos(); return p.x > X0 + 2 && p.x < X1 - 2 && p.y > Z0 + 2 && p.y < Z1 + 3 ? 0 : 1; };
   function update(t, _now) {
     const now = api.now(), ms = Date.now(), s = ctx.sitting(), sit = s && s.cin ? s : null;
     if (sit !== lastSeat) { lastSeat = sit; sitT = ms; ctx.flash(); }
@@ -292,6 +295,7 @@ export function createCinema(ctx) {
     }
     const cur = fpOn ? current(now) : null;
     if (!cur) { if (pl) stopPlayer(); } else { if (!pl || pl.id !== cur.id) startPlayer(cur); tendPlayer(now); }
+    dim.style.opacity = fpOn && pl ? "0.72" : "0";                 // 播放時把周圍場景調暗
   }
   // 第一人稱鏡頭＋把播放器貼到銀幕上。回傳 true＝已接管鏡頭
   const V = new THREE.Vector3(), corners = [[-0.5, 1], [0.5, 1], [0.5, 0], [-0.5, 0]];
@@ -302,11 +306,11 @@ export function createCinema(ctx) {
     }
     const eyeY = seatOb.y + EYE;
     cam.position.set(seatOb.fx, eyeY, seatOb.fz - 1.5);
-    cam.lookAt(CX, eyeY + (SC.y0 + SC.h * 0.5 - eyeY) * 0.5, ZS);
+    cam.lookAt(CX, SC.y0 + SC.h * 0.5, ZS);   // 銀幕置中，椅背只剩畫面下緣一小條
     cam.updateMatrixWorld();
     let need = 0; const asp = cam.aspect || 0.6;
-    for (const [u, v] of corners) { V.set(CX + u * SC.w, SC.y0 + v * SC.h, ZS).applyMatrix4(cam.matrixWorldInverse); const dz = Math.max(1, -V.z); need = Math.max(need, Math.abs(V.y) / dz, Math.abs(V.x) / dz / asp); }
-    const fov = clamp(2 * Math.atan(need * 1.06) * 180 / Math.PI, 52, 112);
+    for (const [u, v] of corners) { V.set(CX + u * SC.w, SC.y0 + v * SC.h, ZS).applyMatrix4(cam.matrixWorldInverse); const dz = Math.max(1, -V.z); need = Math.max(need, Math.abs(V.x) / dz / asp); }  // 只看左右
+    const fov = clamp(2 * Math.atan(need * 0.97) * 180 / Math.PI, 30, 112);   // 0.97＝左右微微超出螢幕邊
     if (Math.abs(cam.fov - fov) > 0.05) { cam.fov = fov; cam.updateProjectionMatrix(); }
     if (pl) {
       const { w, h } = ctx.view(), pts = [];
@@ -324,7 +328,7 @@ export function createCinema(ctx) {
       return { name: `🎬 皇家電影院・${lineOf(now)}`, acts: [{ label: "📅 場次表", fn: openList }, { label: "🚪 走進電影院", fn: () => ctx.walkTo(CIN_IN.x, CIN_IN.y) }] };
     },
     destroy() {
-      stopPlayer(); ctx.tagsEl.style.visibility = ""; scr.remove(); hb.remove(); panel.remove(); ctx.root.remove(g);
+      stopPlayer(); ctx.tagsEl.style.visibility = ""; scr.remove(); dim.remove(); hb.remove(); panel.remove(); ctx.root.remove(g);
       g.traverse(x => { x.geometry?.dispose?.(); const m = x.material; if (m && m !== MAT) { m.map?.dispose?.(); m.dispose?.(); } });
     }
   };

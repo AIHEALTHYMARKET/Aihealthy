@@ -794,7 +794,7 @@ export function createTown(o) {
       if (cc.mine) { if (drv && drv.c === cc) vis = false; else if (myAway && myAway.c === cc) { x = myAway.x; z = myAway.z; h = myAway.h; } }
       else { const p = peerNow.get(cc.lot.h.uid), cs = p && p.cs; if (p && cs && (cs.i | 0) === cc.idx) { if (p.mode === "drive") vis = false; else if (typeof cs.x === "number") { x = cs.x; z = cs.y; h = cs.h || 0; } } }
       cc.hidden = !vis; const near2 = Math.hypot(pos.x - x, pos.y - z) < 1100, driving = !!(cc.mine && drv && drv.c === cc);
-      cc.node.visible = driving || (vis && near2);   // 自己正在開的車一定要顯示（位置由 driveStep 更新）
+      cc.node.visible = driving || (vis && near2 && !inVenue);   // 自己正在開的車一定要顯示（位置由 driveStep 更新）
       if (vis) { cc.node.position.set(x, elev(x, z), z); cc.node.rotation.y = h - Math.PI / 2; cc.ob.sx = x; cc.ob.sy = z; cc.ob.fx = x; cc.ob.fz = z; }
     }
   }
@@ -806,7 +806,7 @@ export function createTown(o) {
       const d = Math.hypot(pos.x - l.cx, pos.y - l.cz);
       if (!l.built && d < SHOW_R && nb < maxBuild) { buildLot(l); nb++; }
       else if (l.built && d > DROP_R) unloadLot(l);
-      if (l.built) { l.g.visible = d < SHOW_R + 120; if (d < 480) l.anims.forEach(f => f(t)); }
+      if (l.built) { l.g.visible = !inVenue && d < SHOW_R + 120; if (d < 480) l.anims.forEach(f => f(t)); }
     }
   }
   function areaOf(inPav) {

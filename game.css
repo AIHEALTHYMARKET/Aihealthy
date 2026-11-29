@@ -107,3 +107,11 @@ html[data-theme="dark"] .g-task>span{background:#243249}
 .g-bubble .g-br{visibility:hidden}
 .g-bubble .g-bn{position:absolute;right:7px;bottom:2px;font-style:normal;font-size:10px;color:#e0a92e;animation:gbn .9s infinite}
 @keyframes gbn{50%{opacity:.25}}
+
+/* 場館音樂開關（music.js）：左下角；自動播放被瀏覽器擋住時會變成黃色「點一下播放」 */
+.g-music{position:absolute;left:6px;bottom:104px;z-index:4;min-width:36px;height:36px;border-radius:18px;border:1px solid #ffffff44;background:#000a;color:#fff;font-size:15px;line-height:1;font-weight:800;padding:0 10px;display:grid;place-items:center;white-space:nowrap}
+.g-music.hidden{display:none}
+.g-music.off{opacity:.7}
+.g-music.tap{background:linear-gradient(135deg,#ffe03a,#f0a800);color:#3a2600;border-color:#fff;font-size:12px;animation:gmp 1.4s infinite}
+@keyframes gmp{50%{transform:scale(1.07)}}
+@media(max-width:760px){.g-music{bottom:108px}}

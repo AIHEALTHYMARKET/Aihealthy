@@ -262,6 +262,28 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
+    // ───────── 【新增】場館音樂（管理員在後台替每個場館貼音樂連結，自動循環播放） ─────────
+    // 每一首一份文件（ID 由系統產生）：
+    //   zone  : 場館，town（住宅區全區預設）／plaza／lake／court／fruity／cinema
+    //   title : 曲名（最多 60 字）
+    //   src   : "yt:影片ID"（YouTube）或 https 開頭的 mp3／m4a／ogg／wav 直連網址（最多 500 字）
+    //   t     : 加入時間（毫秒時間戳，決定播放順序）
+    // 所有登入者可讀；只有管理員能新增／修改／刪除。
+    match /townMusic/{trackId} {
+      allow read: if signedIn();
+      allow create, update: if isAdmin()
+        && request.resource.data.keys().hasOnly(["zone", "title", "src", "t"])
+        && request.resource.data.zone in ["town", "plaza", "lake", "court", "fruity", "cinema"]
+        && request.resource.data.title is string
+        && request.resource.data.title.size() >= 1
+        && request.resource.data.title.size() <= 60
+        && request.resource.data.src is string
+        && request.resource.data.src.size() >= 4
+        && request.resource.data.src.size() <= 500
+        && request.resource.data.t is number;
+      allow delete: if isAdmin();
+    }
+
     // ───────── 網站設定（品牌 Logo） ─────────
     // Logo 要顯示在登入頁，所以未登入也要能讀；只有管理員能寫，且只能是兩張不太大的圖片字串。
     match /settings/{settingId} {

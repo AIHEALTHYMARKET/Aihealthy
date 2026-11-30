@@ -198,29 +198,38 @@ export function createTown(o) {
   const mapCache = new Map();
   const mapFor = (tier, deco) => { const k = tier + "|" + deco; let m = mapCache.get(k); if (!m) { m = buildMap(tier, [], deco, true); mapCache.set(k, m); } return m; };
 
-  /* 公共會議室室內模式 */
+   /* 場館室內模式：走進公共會議室／電影院／水果遊戲庭／匹克球場時，整個畫面切成該場館的室內 */
   const INT_BG = new THREE.Color("#1d2536");
-  let inVenue = false, venueTarget = false, venueT = 0, saveV = null, hid = [], pavG = null, pavWalls = null, cutV = "";
-  const pinV = (x, z) => Math.abs(x - PLAZA.x) < 72 && Math.abs(z - PLAZA.y) < 52;
+  let inVenue = false, curV = null, tgtV = null, venueT = 0, saveV = null, hid = [], pavG = null, pavWalls = null, pavScr = null, cutV = "", VL = null;
+  const getVL = () => VL || (VL = (() => {
+    const a = [];
+    if (pavWalls) a.push({ id: "plaza", cx: PLAZA.x, cz: PLAZA.y, hw: 65, hd: 45, w: 148, d: 104, h: 88, keep: pavG, group: null,
+      walls: pavWalls.userData.list.map(w => ({ nx: w.nx, nz: w.nz, low: b => { w.mesh.scale.y = b ? 4 : w.h; } })),
+      set: on => { pavWalls.visible = on; if (pavScr) pavScr.visible = !on; if (meeting) meeting.setHall(on); } });
+    [cinema, fruity, court].forEach(m => { if (m && m.venue) a.push(m.venue); });
+    return a;
+  })());
+  const vIn = (V, x, z, was) => { const e = was ? -5 : 2; return Math.abs(x - V.cx) < V.hw - e && Math.abs(z - V.cz) < V.hd - e; };
+  const pinV = (x, z) => !curV || (Math.abs(x - curV.cx) < curV.hw + 8 && Math.abs(z - curV.cz) < curV.hd + 8);
   function hideOutdoors() {
     hid.forEach(m => { m.visible = true; }); hid = [];
     const gs = [courtG, fruG, npcG, cinG];
-    if (!inVenue) { if (pavWalls) pavWalls.visible = false; gs.forEach(g => { if (g) g.visible = true; }); return; }
-    if (worldG) worldG.children.forEach(ch => { if (ch.visible && ch !== pavG && !ch.userData.keep) { ch.visible = false; hid.push(ch); } });
-    gs.forEach(g => { if (g) g.visible = false; });
-    if (pavWalls) pavWalls.visible = true;
+    if (!curV) { gs.forEach(g => { if (g) g.visible = true; }); if (pavWalls) pavWalls.visible = false; if (pavScr) pavScr.visible = true; return; }
+    if (worldG) worldG.children.forEach(ch => { if (ch.visible && ch !== curV.keep && !ch.userData.keep) { ch.visible = false; hid.push(ch); } });
+    gs.forEach(g => { if (g) g.visible = g === curV.group; });
   }
-  function applyVenue(on) {
-    if (on && !inVenue) { saveV = { pitT, Zt }; pitT = pit = Math.max(pitT, 0.9); Zt = Z = 1; ang = angT; }
-    else if (!on && inVenue && saveV) { pitT = pit = saveV.pitT; Zt = Z = saveV.Zt; ang = angT; saveV = null; }
-    inVenue = on; hideOutdoors();
-    scene.background = on ? INT_BG : SKYC; scene.fog = on ? null : FOGO;
-    root.classList.toggle("in-venue", on); near = null; cutV = ""; prompt();
+  function applyVenue(V) {
+    if (V && !curV) { saveV = { pitT, Zt }; pitT = pit = Math.max(pitT, 0.9); Zt = Z = 1; ang = angT; }
+    else if (!V && curV && saveV) { pitT = pit = saveV.pitT; Zt = Z = saveV.Zt; ang = angT; saveV = null; }
+    if (curV && curV !== V && curV.set) curV.set(false);
+    curV = V; inVenue = !!V; hideOutdoors(); if (V && V.set) V.set(true);
+    scene.background = V ? INT_BG : SKYC; scene.fog = V ? null : FOGO;
+    root.classList.toggle("in-venue", !!V); near = null; cutV = ""; prompt();
   }
   function venueCut() {
-    if (!pavWalls) return; const L = pavWalls.userData.list, cdx = Math.sin(ang), cdz = Math.cos(ang); let sg = "";
-    L.forEach(w => { sg += (w.nx * cdx + w.nz * cdz) > 0.25 ? "1" : "0"; });
-    if (sg === cutV) return; cutV = sg; L.forEach((w, i) => { w.mesh.scale.y = sg[i] === "1" ? 4 : w.h; });
+    if (!curV || !curV.walls || !curV.walls.length) return; const cdx = Math.sin(ang), cdz = Math.cos(ang); let sg = "";
+    curV.walls.forEach(w => { sg += (w.nx * cdx + w.nz * cdz) > 0.25 ? "1" : "0"; });
+    if (sg === cutV) return; cutV = sg; curV.walls.forEach((w, i) => w.low(sg[i] === "1"));
   }
 
   const mkLabel = (txt, cls) => { const el = document.createElement("span"); el.className = "g-tag " + cls; el.textContent = txt; o.tagsEl.appendChild(el); return el; };

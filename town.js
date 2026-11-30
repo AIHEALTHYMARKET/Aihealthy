@@ -10,8 +10,11 @@
    ・水果合成遊戲庭：湖的西南方、廣場西南約 1000 遠（fruity.js）。走進去按「開始玩」，每天 3 次免費，之後看廣告（指定分類的課程）。
    ・社區任務官 NPC「小喵」：中央廣場南側（npc.js）。頭上對話泡泡一句一句提醒每日任務（學習任務＋賺 coin 擴建家園），可直接前往指定任務頁。
    ・皇家電影院：廣場正東方、離廣場約 600（cinema.js）。宮殿外觀、20 個座位；場次由管理員在後台設定，時間到自動播放；
-     坐下後切成第一人稱視角（看得到銀幕、牆面與前排椅背）。需要 game.js 提供 o.cinema = { shows(), now(), reload() }，沒有提供時不會建立電影院。
-   ・【新】貪吃蛇競技場（snake.js）：住宅區最東邊的蛇形建築。走到蛇嘴前按「開始遊戲」，10 隻蛇混戰、最後一隻獲勝得 coin（用 o.award 發放）。
+     坐下後切成第一人稱視角（銀幕＝電影院的寬度）。【新】坐下後一樣可以縮放（雙指／滾輪）：放大＝畫面更大，縮小＝鏡頭拉遠；
+     起身後縮放會還原成坐下前的倍率。需要 game.js 提供 o.cinema = { shows(), now(), reload() }，沒有提供時不會建立電影院。
+   ・貪吃蛇競技場（snake.js）：住宅區最東邊的蛇形建築。走到蛇嘴前按「開始遊戲」，10 隻蛇混戰、最後一隻獲勝得 coin（用 o.award 發放）。
+   ・公共會議室視訊（meeting.js）：進會議廳切成室內畫面，北牆是跟會議廳一樣寬的大螢幕，場景內有加入／鏡頭／麥克風／分享按鈕與左下角聊天室。
+   ・場館室內模式：走進公共會議室、電影院、水果遊戲庭、匹克球場時，整個畫面切成該場館的室內（草地、街道、別人的家都隱藏）。
    ・場館音樂（music.js）：依所在場館播放管理員設定的音樂並自動循環（沒設定就沿用全區預設）；需要 game.js 提供
      o.music = { tracks(), reload() }，沒有提供時不啟用；左下角 🔊（#gMusic）可開關。
    ・靠近的住戶才會建立 3D 模型，走遠會釋放，住戶多也不卡。 */
@@ -27,7 +30,6 @@ import { createWeatherFx } from "./weather.js";
 import { createLamps } from "./lamps.js";
 import { createMusic } from "./music.js";
 import { createMeeting } from "./meeting.js";
-
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const r1 = v => Math.round(v * 10) / 10;
@@ -91,14 +93,14 @@ function houseGroup(tier, T) {
   return { g, eh, top: eh + hgt + (rf.palace ? 46 : rf.tower ? 56 : 0), hw, hh };
 }
 
-/* 公共會議室（半開放，進入時屋頂變透明） */
+/* 公共會議室（半開放，進入時屋頂變透明；室內畫面時屋頂隱藏、改顯示四面可壓低的牆） */
 function pavilionGroup(T, anims) {
   const g = new THREE.Group(), L = (x, y) => [x - PC.x, y - PC.y];
   const put = (id, x, y, ry = 0) => { const m = MODEL[id].mk(T, {}), [a, b] = L(x, y); m.position.set(a, 3, b); m.rotation.y = ry; g.add(m); if (m.userData.upd) anims.push(m.userData.upd); };
-  const pb = new Bld(); pb.box("#f6d365", 176, 2, 122, 0, 0, 0); pb.box("#d8d2c4", 170, 3, 116, 0, 0, 0); pb.box("#a3162f", 122, 3.6, 52, 0, 0, 4); g.add(pb.mesh());
+  const pb = new Bld(); pb.box("#f6d365", 176, 2, 122, 0, 0, 0); pb.box("#d8d2c4", 170, 3, 116, 0, 0, 0); pb.box("#a3162f", 122, 3.6, 52, 0, 4, 0); g.add(pb.mesh());
   [[466, 34], [616, 34], [466, 132], [541, 132], [616, 132]].forEach(([x, y]) => put("pillar", x, y));
   put("screen", 541, 40); const scrM = g.children[g.children.length - 1];
- put("table", 541, 92); put("lantern", 500, 146); put("lantern", 582, 146);
+  put("table", 541, 92); put("lantern", 500, 146); put("lantern", 582, 146);
   [505, 529, 553, 577].forEach(x => { put("chair", x, 66); put("chair", x, 104, Math.PI); });
   const x0 = -95, x1 = 95, z0 = -68, z1 = 68, eh = 49, yR = 73, ins = 46, b = new Bld([0, eh - 4, 0]);
   const A = [x0, eh, z0], B = [x1, eh, z0], Cc = [x1, eh, z1], D = [x0, eh, z1], R0 = [x0 + ins, yR, 0], R1 = [x1 - ins, yR, 0];
@@ -108,13 +110,13 @@ function pavilionGroup(T, anims) {
   for (const xx of [x0, x1]) b.box("#f6d365", 1.8, 1.8, z1 - z0, xx, eh - 1, 0);
   const mat = MAT.clone(); mat.transparent = true; mat.side = THREE.DoubleSide;
   const rm = b.mesh(mat, false); rm.castShadow = false; g.add(rm);
-      const walls = new THREE.Group(), wl = [], wm = new THREE.MeshLambertMaterial({ color: "#eadbb0" }), wg0 = new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0);
+  // 室內畫面用的四面牆（高 110，整面北牆放得下跟會議廳一樣寬的大螢幕）
+  const walls = new THREE.Group(), wl = [], wm = new THREE.MeshLambertMaterial({ color: "#eadbb0" }), wg0 = new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0);
   [[0, -62.5, 184, 3, 0, -1], [0, 62.5, 184, 3, 0, 1], [-89.5, 0, 3, 124, -1, 0], [89.5, 0, 3, 124, 1, 0]].forEach(([x, z, w, d, nx, nz]) => {
     const m = new THREE.Mesh(wg0, wm); m.scale.set(w, 110, d); m.position.set(x, 3, z); m.receiveShadow = true; walls.add(m); wl.push({ mesh: m, nx, nz, h: 110 });
   });
   walls.userData.list = wl; walls.visible = false; g.add(walls);
   return { g, mat, walls, scr: scrM };
-
 }
 
 /* 釣竿（竿、釣線、浮標）：update(貓咪座標、面向、浮標座標、時間、是否咬餌) */
@@ -181,6 +183,7 @@ export function createTown(o) {
   let lots = [], road = [], carObjs = [], fishSpots = [], lotPick = [];
   let pos = { x: PLAZA.x, y: PLAZA.y + 70 }, path = [], yaw = 0, sitting = null, pendingSit = null, near = null, raf = 0, last = 0, areaName = "", lastBeat = 0, wasMoving = false, lastOcc = "", cw = 0, ch = 0, frameN = 0;
   let ang = 0, angT = 0, Z = 1, Zt = 1, pit = P0, pitT = P0, drag = null, pinch = null;
+  let wasFpv = false, fpSaveZ = 1;                            // 電影院第一人稱：坐下前的縮放倍率（起身時還原）
   let drv = null, myAway = null, fs = null, fx = [];          // 開車、停在外面的車、釣魚、飛起來的魚
   const ptrs = new Map(), peers = new Map(), peerNow = new Map();
   let myRig = null, myKey = "", myEl = null, myRod = null;
@@ -202,14 +205,16 @@ export function createTown(o) {
   const mapCache = new Map();
   const mapFor = (tier, deco) => { const k = tier + "|" + deco; let m = mapCache.get(k); if (!m) { m = buildMap(tier, [], deco, true); mapCache.set(k, m); } return m; };
 
-   /* 場館室內模式：走進公共會議室／電影院／水果遊戲庭／匹克球場時，整個畫面切成該場館的室內 */
+  /* 場館室內模式：走進公共會議室／電影院／水果遊戲庭／匹克球場時，整個畫面切成該場館的室內 */
   const INT_BG = new THREE.Color("#1d2536");
   let inVenue = false, curV = null, tgtV = null, venueT = 0, saveV = null, hid = [], pavG = null, pavWalls = null, pavScr = null, cutV = "", VL = null;
   const getVL = () => VL || (VL = (() => {
     const a = [];
-    if (pavWalls) a.push({ id: "plaza", cx: PLAZA.x, cz: PLAZA.y, hw: 65, hd: 45, w: 148, d: 104, h: 88, keep: pavG, group: null,
+    if (pavWalls) a.push({
+      id: "plaza", cx: PLAZA.x, cz: PLAZA.y, hw: 65, hd: 45, w: 148, d: 104, h: 88, keep: pavG, group: null,
       walls: pavWalls.userData.list.map(w => ({ nx: w.nx, nz: w.nz, low: b => { w.mesh.scale.y = b ? 4 : w.h; } })),
-      set: on => { pavWalls.visible = on; if (pavScr) pavScr.visible = !on; if (meeting) meeting.setHall(on); } });
+      set: on => { pavWalls.visible = on; if (pavScr) pavScr.visible = !on; if (meeting) meeting.setHall(on); }
+    });
     [cinema, fruity, court].forEach(m => { if (m && m.venue) a.push(m.venue); });
     return a;
   })());
@@ -608,7 +613,9 @@ export function createTown(o) {
     if (!doorOb) doorOb = { home: 1, sx: PLAZA.x, sy: PLAZA.y + 70, fx: PLAZA.x, fz: PLAZA.y + 70 };
     if (!drv && blocked(pos.x, pos.y)) pos = { x: doorOb.sx, y: doorOb.sy };
     path = []; near = null; prompt();
-    for (const l of lots) if (Math.hypot(pos.x - l.cx, pos.y - l.cz) < SHOW_R) buildLot(l);    VL = null; if (curV) { curV = getVL().find(v => v.id === curV.id) || null; tgtV = curV; inVenue = !!curV; }
+    for (const l of lots) if (Math.hypot(pos.x - l.cx, pos.y - l.cz) < SHOW_R) buildLot(l);
+    // 重建後把「目前所在的場館」對回新的物件（避免每次住戶名單改變就閃一下）
+    VL = null; if (curV) { curV = getVL().find(v => v.id === curV.id) || null; tgtV = curV; inVenue = !!curV; }
     hid = []; hideOutdoors(); if (curV && curV.set) curV.set(true);
   }
   const picks = () => lotPick.concat(lots.filter(l => l.built && l.proxy).map(l => l.proxy));
@@ -636,7 +643,7 @@ export function createTown(o) {
     if (b.cin) {
       if (!cinema) return null;
       if (!b.seat) return cinema.info(b);                                   // 大門：場次表／走進電影院
-      if (sitting === b) return { name: `🎬 第 ${b.row} 排 ${b.col} 號・觀影中`, acts: [{ label: "起身", fn: stand }] };
+      if (sitting === b) return { name: `🎬 第 ${b.row} 排 ${b.col} 號・觀影中（雙指／滾輪可縮放）`, acts: [{ label: "起身", fn: stand }] };
       if (taken(b.seat)) return null;
       return { name: `🎬 第 ${b.row} 排 ${b.col} 號`, acts: [{ label: "坐下看電影", fn: () => { walkTo(b.sx, b.sy); pendingSit = b; } }] };
     }
@@ -648,7 +655,6 @@ export function createTown(o) {
         if (sc && sc.catName) acts.push({ label: (sc.lock ? "申請進入：" : "學習：") + sc.catName, fn: sc.learn });
         return { name: `座位 ${b.seat}・開會中`, acts };
       }
-
       if (taken(b.seat)) return null;
       return { name: `座位 ${b.seat}`, acts: [{ label: "坐下開會", fn: () => { walkTo(b.sx, b.sy); pendingSit = b; } }] };
     }
@@ -660,8 +666,7 @@ export function createTown(o) {
       if (!acts.length) return null;
       return { name: meeting ? "📺 投影幕・公共會議室" : cat.name, lock: !meeting && lock, catName: cat ? cat.name : "", learn, acts };
     }
-
-     if (b.fishspot) {
+    if (b.fishspot) {
       if (fs && fs.spot === b) return fs.phase === "bite"
         ? { name: "🐟 魚上鉤了！快拉竿！", acts: [{ label: "拉竿！", fn: reel }, { label: "收竿", fn: stopFish }] }
         : { name: "🎣 釣魚中・等待魚上鉤…", acts: [{ label: "收竿", fn: stopFish }] };
@@ -881,11 +886,13 @@ export function createTown(o) {
     if (n !== near) { near = n; prompt(); }
     // 座位被別人坐走／空出來時，更新提示（會議室 8 個＋電影院 20 個；只掃一次在線名單）
     { const sit = new Set(); for (const p of o.others()) if (p.mode === "sit") sit.add(p.seat); const occ = seats.concat(cinema ? cinema.seats : []).map(s => sit.has(s.seat) ? 1 : 0).join(""); if (occ !== lastOcc) { lastOcc = occ; prompt(); } }
-    const inPav = Math.abs(pos.x - PLAZA.x) < 85 * PK + 12 && Math.abs(pos.y - PLAZA.y) < 58 * PK + 12;        { let want = null;
+    const inPav = Math.abs(pos.x - PLAZA.x) < 85 * PK + 12 && Math.abs(pos.y - PLAZA.y) < 58 * PK + 12;
+    // 場館室內模式：走進任一場館（會議廳、電影院、遊戲庭、球場）→ 淡出淡入後切成該場館的室內畫面；走出去就還原
+    {
+      let want = null;
       if (!drv) { if (curV && vIn(curV, pos.x, pos.y, true)) want = curV; else for (const V of getVL()) if (vIn(V, pos.x, pos.y, false)) { want = V; break; } }
-      if (want !== tgtV) { tgtV = want; clearTimeout(venueT); if (o.fadeEl) o.fadeEl.classList.add("on"); venueT = setTimeout(() => { applyVenue(tgtV); if (o.fadeEl) o.fadeEl.classList.remove("on"); }, 240); } }
-
-
+      if (want !== tgtV) { tgtV = want; clearTimeout(venueT); if (o.fadeEl) o.fadeEl.classList.add("on"); venueT = setTimeout(() => { applyVenue(tgtV); if (o.fadeEl) o.fadeEl.classList.remove("on"); }, 240); }
+    }
     if (frameN % 8 === 0) { const an = areaOf(inPav); if (an !== areaName) { areaName = an; o.whereEl.textContent = "📍 " + an; } }
     // 場館音樂：依所在場館播放；坐在電影院座位上看電影（第一人稱）時自動暫停
     if (music) music.update(ZONE_KEY[areaName] || "town", !!(cinema && cinema.fp()));
@@ -907,8 +914,9 @@ export function createTown(o) {
       if (u >= 1) { scene.remove(f.m); free3(f.m); fx.splice(i, 1); continue; }
       f.m.position.set(f.a[0] + (pos.x - f.a[0]) * u, ev + 2 + 16 * Math.sin(Math.PI * u), f.a[1] + (pos.y - f.a[1]) * u); f.m.rotation.set(0, Math.atan2(-(pos.y - f.a[1]), pos.x - f.a[0]), u * 7);
     }
-    syncPeers(dt, t); syncCars();    for (const e of peers.values()) { const p = !inVenue || pinV(e.pos.x, e.pos.y); if (e.rig) e.rig.root.visible = p; if (e.car) e.car.visible = p; if (!p) { if (e.rod) e.rod.visible = false; e.el.style.display = "none"; } }
-
+    syncPeers(dt, t); syncCars();
+    // 室內畫面時，不在這個場館裡的其他玩家（與他們的車、釣竿、名牌）一律隱藏
+    for (const e of peers.values()) { const p = !inVenue || pinV(e.pos.x, e.pos.y); if (e.rig) e.rig.root.visible = p; if (e.car) e.car.visible = p; if (!p) { if (e.rod) e.rod.visible = false; e.el.style.display = "none"; } }
     // 匹克球場：球、球拍、NPC、場邊計分板與比賽介面（court 的 now 要用 Date.now()，與 pickle.js 的時間基準相同）
     if (court) {
       court.update(t, Date.now());
@@ -923,17 +931,20 @@ export function createTown(o) {
     if (Math.hypot(pos.x - PLAZA.x, pos.y - PLAZA.y) < 600) anims.forEach(f => f(t));
     if (Math.hypot(pos.x - LAKE.x, pos.y - LAKE.y) < 520) lakeAnims.forEach(f => f(t));
     wtex.offset.x = (t / 4000) % 1; wtex.offset.y = (t / 6000) % 1; ltex.offset.x = (t / 5200) % 1; ltex.offset.y = (t / 7400) % 1;
-    // 相機：坐在電影院座位上＝第一人稱（cinema.camera 接管）；否則是一般的環繞鏡頭（比賽中：開賽時轉到自己身後、拉遠並對準球場中央）
-    const fpv = cinema ? cinema.camera(cam) : false;
-            if (fpv) cutV = "";
+    // 電影院第一人稱：坐下時縮放從 100% 開始（之後可以用雙指／滾輪放大畫面或拉遠），起身時還原成坐下前的倍率
+    const fpNow = !!(cinema && cinema.fp());
+    if (fpNow !== wasFpv) { wasFpv = fpNow; if (fpNow) { fpSaveZ = Zt; Zt = Z = 1; } else { Zt = Z = fpSaveZ; } }
+    // 相機：坐在電影院座位上＝第一人稱（cinema.camera 接管，並用目前的縮放倍率 Z 決定畫面大小／鏡頭遠近）；
+    // 走進場館＝該場館的室內取景；否則是一般的環繞鏡頭（比賽中：開賽時轉到自己身後、拉遠並對準球場中央）
+    const fpv = cinema ? cinema.camera(cam, Z) : false;
+    if (fpv) cutV = "";
     if (!fpv && inVenue && !(curV.id === "court" && court && court.camFocus())) {
       const Rv = curV, ca = Math.abs(Math.cos(ang)), sa = Math.abs(Math.sin(ang)), cp = Math.cos(pit), sp = Math.sin(pit);
       const halfW = Rv.w / 2 * ca + Rv.d / 2 * sa + 8, halfD = Rv.w / 2 * sa + Rv.d / 2 * ca + 8, tanV = Math.tan(cam.fov * Math.PI / 360), tanH = tanV * cam.aspect;
       const halfV = halfD * sp + Rv.h * 0.6 * cp + 6, D = Math.max(halfW / tanH, halfV / tanV) * 1.22 / Z;
       const fl = clamp((Z - 1.2) / 1.2, 0, 1), tx = Rv.cx + (pos.x - Rv.cx) * fl, tz = Rv.cz + (pos.y - Rv.cz) * fl;
       cam.position.set(tx + Math.sin(ang) * cp * D, 6 + sp * D, tz + Math.cos(ang) * cp * D); cam.lookAt(tx, 6, tz); cam.updateMatrixWorld(); venueCut();
-   } else if (!fpv) {
-
+    } else if (!fpv) {
       const fc = court ? court.camFocus() : null; if (fc) lastFc = fc;
       if (fc && !hadFocus) { const tg = court.side() === 1 ? -Math.PI / 2 : Math.PI / 2; angT = tg + Math.PI * 2 * Math.round((angT - tg) / (Math.PI * 2)); pitT = Math.max(pitT, 0.8); }
       hadFocus = !!fc; fbl += ((fc ? 1 : 0) - fbl) * 0.12; if (!fc && fbl < 0.01) fbl = 0;
@@ -942,15 +953,14 @@ export function createTown(o) {
       cam.position.set(cx0 + Math.sin(ang) * cp * D, 10 + ev + sp * D, cz0 + Math.cos(ang) * cp * D); cam.lookAt(cx0 - Math.sin(ang) * 14, 6 + ev, cz0 - Math.cos(ang) * 14); cam.updateMatrixWorld();
     }
     const sx0 = inVenue ? curV.cx : pos.x, sz0 = inVenue ? curV.cz : pos.y; sun.position.set(sx0 + 120, 240, sz0 + 90); sun.target.position.set(sx0, 0, sz0); sun.target.updateMatrixWorld();
-
     // 箭頭與名牌
     const bn = Math.sin(t / 250) * 1.6;
     for (const { ob, m, top } of markers) {
       let show = !drv && !!info(ob);
       if (show && ob.fishspot) show = !(fs && fs.spot === ob) && Math.hypot(pos.x - ob.fx, pos.y - ob.fz) < 260;
       if (show && ob.cin && ob.seat) show = !sitting && Math.hypot(pos.x - ob.fx, pos.y - ob.fz) < 130;   // 電影院的 20 個座位箭頭：走近才顯示
-     if (show && inVenue) show = pinV(ob.fx, ob.fz);
-       m.visible = show; if (show) m.position.set(ob.fx, top + bn + elev(ob.fx, ob.fz), ob.fz);
+      if (show && inVenue) show = pinV(ob.fx, ob.fz);
+      m.visible = show; if (show) m.position.set(ob.fx, top + bn + elev(ob.fx, ob.fz), ob.fz);
     }
     for (const l of houseLabels) place(l.el, l.x, l.y, l.z, Math.hypot(pos.x - l.x, pos.y - l.z) < 380 && (!inVenue || pinV(l.x, l.z)));
     if (myEl) place(myEl, pos.x, (drv ? 24 : 21) + ev, pos.y);
@@ -1039,12 +1049,11 @@ export function createTown(o) {
 
   /* 建立場館音樂（只建立一次；沒有 o.music 時 createMusic 回傳 null，整個功能不啟用）。左下角 #gMusic 是開關按鈕。 */
   music = createMusic({ api: o.music, btn: root.querySelector("#gMusic") });
-  /* 公共會議室視訊：畫面合成後貼在投影幕前面（有人開會時才顯示，沒人時仍是原本的投影幕） */
+  /* 公共會議室視訊：小螢幕在會議廳外看、大螢幕（跟會議廳一樣寬）在走進會議廳的室內畫面顯示 */
   if (o.db) {
     meeting = createMeeting({ db: o.db, uid: o.uid, name: o.myName, admin: !!o.admin, uiRoot: root, note: m => o.note(m) });
     const [scx, scz] = W(541, 40);
     meeting.attach(scene, { x: scx, y: 23.2, z: scz + 1.7, w: 45.5 }, { x: PLAZA.x, y: 44.5, z: PLAZA.y - 48.2, w: 140 });
-
   }
 
   myEl = mkLabel(o.myName || "我", "who me");
@@ -1068,15 +1077,15 @@ export function createTown(o) {
     stop() { cancelAnimationFrame(raf); raf = 0; if (music) music.suspend(); },
     beat() { report(); },
     destroy() {
-      cancelAnimationFrame(raf); raf = 0; ac.abort(); wxFx.destroy(); lamps.destroy();
+      cancelAnimationFrame(raf); raf = 0; clearTimeout(venueT); ac.abort(); wxFx.destroy(); lamps.destroy();
       if (court) { court.destroy(); court = null; } if (courtG) scene.remove(courtG); o.pickle?.destroy?.();
       if (fruity) { fruity.destroy(); fruity = null; } if (fruG) scene.remove(fruG);
       if (npc) { npc.destroy(); npc = null; } if (npcG) scene.remove(npcG);
       if (cinema) { cinema.destroy(); cinema = null; } if (cinG) scene.remove(cinG);
       if (snake) { snake.destroy(); snake = null; } if (snkG) scene.remove(snkG);
       if (music) { music.destroy(); music = null; }
-      if (meeting) { meeting.destroy(); meeting = null; }clearTimeout(venueT);
-       peers.forEach(e => { if (e.rig) { scene.remove(e.rig.root); free3(e.rig.root); } removeCar(e); if (e.rod) { scene.remove(e.rod); freeRod(e.rod); } e.el.remove(); }); peers.clear();
+      if (meeting) { meeting.destroy(); meeting = null; }
+      peers.forEach(e => { if (e.rig) { scene.remove(e.rig.root); free3(e.rig.root); } removeCar(e); if (e.rod) { scene.remove(e.rod); freeRod(e.rod); } e.el.remove(); }); peers.clear();
       fx.forEach(f => { scene.remove(f.m); free3(f.m); }); fx = [];
       if (myRod) { scene.remove(myRod); freeRod(myRod); }
       houseLabels.forEach(l => l.el.remove()); myEl?.remove(); if (myRig) free3(myRig.root);

@@ -355,13 +355,14 @@ function checkDaily(announce) {
 // 給 NPC 與選單用的今日狀態
 export function daily() {
   const name = user?.displayName || "學員";
-  if (!state) return { name, tasks: [], allDone: false, reason: "off", earned: 0, goal: DAILY_GOAL, decoLv: 0, decoMax: DECO_MAX, decoNext: "", nextRank: "" };
+  if (!state) return { name, tasks: [], allDone: false, reason: "off", earned: 0, goal: DAILY_GOAL, decoLv: 0, decoMax: DECO_MAX, decoNext: "", nextRank: "", fq: { state: "init", wings: false, tasks: [] } };
   ensureDay(); if (!(state.day.dq || []).length) pickDaily();
   const dd = state.day;
   const tasks = (dd.dq || []).map(id => dqPool.find(l => l.id === id)).filter(Boolean).map(l => ({ id: l.id, title: l.title, cat: catName(l.categoryId), done: taskDone(l.id) }));
   const reason = tasks.length ? "" : !cats.some(c => (c.dailyCount | 0) > 0) ? "none" : dqPool.length ? "done" : "off";
   const lv = state.deco | 0;
-  return { name, tasks, allDone: tasks.length > 0 && (!!dd.dqAll || tasks.every(t => t.done)), reason, earned: dd.earned | 0, goal: DAILY_GOAL, decoLv: lv, decoMax: DECO_MAX, decoNext: DECOS[lv] || "", nextRank: RANKS[rank + 1] || "" };
+  return { name, tasks, allDone: tasks.length > 0 && (!!dd.dqAll || tasks.every(t => t.done)), reason, earned: dd.earned | 0, goal: DAILY_GOAL, decoLv: lv, decoMax: DECO_MAX, decoNext: DECOS[lv] || "", nextRank: RANKS[rank + 1] || "",
+  fq: { state: fqState, wings: !!state.owned.includes("wing_glow"), tasks: (fqTasks() || []).map(k => ({ id: k.id, title: k.title, sub: k.sub, done: k.done })) } };
 }
 // 從 NPC 直接前往某個任務單元：切到該專區、點開分類、點開單元（沿用裝潢廣告的做法）
 function goTask(id) {

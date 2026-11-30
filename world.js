@@ -418,7 +418,24 @@ function shot(obj, w, h, d, ty, yaw = 0.5, el = 0.3) {
 }
 const free3 = o3 => o3.traverse(x => { x.geometry?.dispose?.(); });
 const catCache = new Map();
-export function drawChar(g, cx, fy, L, t = 0, walk = false, face = 1, sit = false) {
+
+function drawWings(g, x, y) {
+  const t = Date.now() / 380, flap = Math.sin(t) * 1.4;
+  g.save();
+  for (const s of [-1, 1]) {
+    const cx = x + s * (8 + flap * 0.4), cy = y - 18;
+    g.shadowColor = "#fff2a8"; g.shadowBlur = 10 + Math.sin(t * 1.3) * 3;   // 發光
+    g.fillStyle = "rgba(255,244,190,.35)";
+    g.beginPath(); g.ellipse(cx + s * 3, cy - 2, 9, 13, s * -0.5, 0, Math.PI * 2); g.fill();
+    g.shadowBlur = 6; g.fillStyle = "#ffffff";
+    for (let i = 0; i < 3; i++) {            // 三片羽毛
+      g.beginPath(); g.ellipse(cx + s * (2 + i * 2.6), cy - 6 + i * 4 + flap * 0.3, 3.2, 8 - i * 1.2, s * (-0.7 + i * 0.25), 0, Math.PI * 2); g.fill();
+    }
+  }
+  g.restore();
+}
+
+export function drawChar(if (L.wings) drawWings(g, x, y);g, cx, fy, L, t = 0, walk = false, face = 1, sit = false) {
   try {
     const l2 = L.fur ? L : { ...L, fur: { color: L.skin.color } }, key = [l2.skin.id, l2.fur?.id, l2.hair?.id, l2.outfit.id, l2.acc?.id].join("|");
     let rig = catCache.get(key); if (!rig) { if (catCache.size > 60) catCache.clear(); rig = buildCat(l2); catCache.set(key, rig); }

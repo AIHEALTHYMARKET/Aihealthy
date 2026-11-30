@@ -143,8 +143,9 @@ export async function load(u, isAdm) {
   await loadAds();
   await loadFruityAds();
   await loadDaily();
+  await loadFollow();
   syncClock(); await loadCinema(); await loadMusic();
-  ensureDay(); pickDaily(); checkDaily(false); dailyLogin(); rankBonus();
+  ensureDay(); pickDaily(); checkDaily(false); dailyLogin(); rankBonus(); fqClaim();
   if (dirty) schedule();
   paintHud(); if (gameOpen()) paintPanel();
   world?.refresh();

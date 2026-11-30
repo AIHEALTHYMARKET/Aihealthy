@@ -1,22 +1,19 @@
 /* ═════════ 公共會議室：視訊會議＋聊天室 ═════════
-   ・坐在會議室座位上（或走到投影幕前），點「📹 視訊會議」開啟會議視窗，按「加入會議」。
-   ・加入後預設關閉鏡頭與麥克風，可隨時開啟；也可以「分享畫面」（電腦版瀏覽器；手機通常不支援）。
-   ・所有人的鏡頭、分享的畫面都會合成在同一張畫面上，同步顯示在會議室的 3D 投影幕，以及會議視窗裡。
-   ・【新】看清楚畫面：
-       - 會議視窗裡的畫面可以放大：＋／－按鈕、滾輪、雙指縮放；放大後單指拖曳平移；「重設」回到 100%
-       - 點一下任何一個人的畫面（或分享的畫面）→ 單獨放大到整個畫面觀看，再點一下回到全部（只影響自己的視窗）
-       - ⛶ 全螢幕：電腦／Android 用瀏覽器全螢幕；iPhone 等不支援的裝置會自動改成「滿版」顯示（同樣可縮放）
-       - 放大或全螢幕時，視窗內的畫面自動提高解析度（1920×1080）
-   ・【新】管理員鎖定會議室：管理員按「🔒 鎖定會議室」後，沒有在會議中的人無法加入（畫面會顯示已鎖定）；
-       目前已在會議中的人不受影響。管理員永遠可以加入，也可以按「🔓 解除鎖定」。
-       鎖定狀態存在 Firestore meetRooms/main 文件（locked），並由 Firestore Rules 強制執行。
+   ・走進公共會議室（畫面會切成會議廳室內）：
+       - 會議廳正面牆上是一面「跟會議廳一樣寬」的大螢幕，所有人的鏡頭與分享的畫面都合成在上面
+       - 場景裡直接有按鈕：📹 加入會議；加入後是 🎥 鏡頭、🎤 麥克風、🖥 分享畫面、離開（管理員多一顆 🔒 鎖定）
+       - 場景左下角有半透明的聊天室，隨時可以發言（不受鎖定影響），可以按「－」收合
+   ・加入後預設關閉鏡頭與麥克風，可隨時開啟；分享畫面只有電腦版瀏覽器支援。
+   ・點投影幕／座位的「📹 視訊會議」還是可以開啟大視窗：視窗裡的畫面可放大、單獨觀看某個人、全螢幕。
+   ・管理員鎖定會議室：沒有在會議中的人無法加入；已在會議中的人不受影響；聊天室不受影響。
+       鎖定狀態存在 Firestore meetRooms/main（locked），由 Firestore Rules 強制執行。
    ・連線方式：WebRTC 點對點（每個人連每個人），信令走 Firestore meetRooms/main（peers／signals／chat）。
      只用 STUN，沒有 TURN；少數網路（公司／電信 NAT）可能連不上，需要的話在 ICE 加入自己的 TURN 伺服器。
-     建議同時開會 6 人以內（8 個座位的上限也大致撐得住，但手機會比較吃力）。
-   ・聊天室：任何登入的學員都能在會議視窗的「聊天室」分頁留言，不用加入視訊也能聊。
+     建議同時開會 6 人以內。
    用法（game.js 建立、town.js 使用）：
-     const m = createMeeting({ db, uid, name, admin, uiRoot, note });   // admin＝true 時會出現鎖定按鈕
-     m.attach(scene, { x, y, z, w });   // 在 3D 世界放一塊投影幕畫面
+     const m = createMeeting({ db, uid, name, admin, uiRoot, note });
+     m.attach(scene, 小螢幕{ x, y, z, w }, 大螢幕{ x, y, z, w });   // 小螢幕：在會議廳外看；大螢幕：進會議廳室內時顯示
+     m.setHall(true/false);               // town.js 進出會議廳時呼叫：開關場景內的按鈕、聊天室與大螢幕
      m.update(t, Date.now(), 離廣場的距離);  // 每幀
      m.open() / m.close() / m.joined() / m.locked() / m.destroy() */
 import * as THREE from "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js";
@@ -59,11 +56,12 @@ function injectCss() {
 .mt-view.mt-fs .mt-pinhint{left:12px;top:max(12px,env(safe-area-inset-top));font-size:13px}
 .mt-ctl{display:flex;flex-wrap:wrap;gap:8px;justify-content:center}
 .mt-ctl button{border:1px solid #ffffff33;background:#ffffff14;color:#fff;border-radius:22px;padding:9px 14px;font-size:13px;font-weight:800}
-.mt-ctl button.on{background:#2fa36b;border-color:#2fa36b}
-.mt-ctl button.red{background:#c23b3b;border-color:#c23b3b}
-.mt-ctl button.lock{background:#6b3a8a;border-color:#a56bd0}
-.mt-ctl button.go{background:linear-gradient(135deg,#ffe03a,#f0a800);color:#3a2600;border:0;padding:11px 22px;font-size:14px}
-.mt-ctl button:disabled{opacity:.4}
+.mt-ctl button.on,.mt-hc button.on{background:#2fa36b;border-color:#2fa36b}
+.mt-ctl button.red,.mt-hc button.red{background:#c23b3b;border-color:#c23b3b}
+.mt-ctl button.lock,.mt-hc button.lock{background:#6b3a8a;border-color:#a56bd0}
+.mt-ctl button.go,.mt-hc button.go{background:linear-gradient(135deg,#ffe03a,#f0a800);color:#3a2600;border:0}
+.mt-ctl button.go{padding:11px 22px;font-size:14px}
+.mt-ctl button:disabled,.mt-hc button:disabled{opacity:.4}
 .mt-hint{margin:0;font-size:11px;line-height:1.6;color:#9db0cf;text-align:center}
 .mt-hint.lk{color:#ffb3b3;font-weight:800}
 .mt-msgs{flex:1;min-height:0;overflow:auto;display:flex;flex-direction:column;gap:6px;-webkit-overflow-scrolling:touch}
@@ -77,7 +75,25 @@ function injectCss() {
 .mt-send button{border:0;border-radius:20px;background:linear-gradient(135deg,#ffe03a,#f0a800);color:#3a2600;font-weight:800;padding:0 16px;font-size:13px}
 .mt-chip{position:absolute;left:6px;bottom:148px;z-index:6;border:1px solid #fff;border-radius:20px;padding:7px 12px;font-size:12px;font-weight:800;background:#2fa36b;color:#fff;box-shadow:0 4px 12px #0007}
 .mt-chip.hidden{display:none}
-.mt-hold{position:fixed;left:0;bottom:0;width:2px;height:2px;overflow:hidden;opacity:0;pointer-events:none}`;
+.mt-hold{position:fixed;left:0;bottom:0;width:2px;height:2px;overflow:hidden;opacity:0;pointer-events:none}
+/* 會議廳場景內的按鈕與聊天室 */
+.mt-hud{position:absolute;inset:0;z-index:5;pointer-events:none}
+.mt-hud.hidden{display:none}
+.mt-hc{position:absolute;left:50%;transform:translateX(-50%);bottom:104px;display:flex;gap:6px;flex-wrap:wrap;justify-content:center;max-width:96%;pointer-events:auto}
+.mt-hc button{border:1px solid #ffffff55;background:#000b;color:#fff;border-radius:20px;padding:7px 11px;font-size:12px;font-weight:800;white-space:nowrap;box-shadow:0 2px 8px #0006}
+.mt-cb{position:absolute;left:6px;bottom:182px;width:min(60%,270px);display:flex;flex-direction:column;gap:4px;padding:6px;background:#0b1020a8;border:1px solid #ffffff26;border-radius:12px;color:#fff;pointer-events:auto}
+.mt-cbh{display:flex;align-items:center;gap:6px;font-size:11px;font-weight:800;color:#e8eefb}
+.mt-cbh span{flex:1}
+.mt-cbh button{border:0;background:#ffffff26;color:#fff;width:24px;height:22px;border-radius:11px;font-size:13px;line-height:1;padding:0}
+.mt-cbm{max-height:88px;overflow:auto;display:flex;flex-direction:column;gap:2px;font-size:12px;line-height:1.4;-webkit-overflow-scrolling:touch}
+.mt-cm{word-break:break-word;text-shadow:0 1px 2px #000}
+.mt-cm b{color:#ffe08a;font-weight:800;margin-right:4px}
+.mt-cm.me b{color:#9be8b8}
+.mt-cbe{color:#9db0cf;font-size:11px}
+.mt-cbs{display:flex;gap:4px}
+.mt-cbs input{flex:1;min-width:0;border-radius:14px;border:1px solid #ffffff33;background:#ffffff1a;color:#fff;padding:5px 9px;font-size:16px}
+.mt-cbs button{border:0;border-radius:14px;background:linear-gradient(135deg,#ffe03a,#f0a800);color:#3a2600;font-weight:800;padding:0 10px;font-size:12px}
+.mt-cb.min .mt-cbm,.mt-cb.min .mt-cbs{display:none}`;
   document.head.appendChild(s);
 }
 
@@ -89,8 +105,8 @@ export function createMeeting(c) {
   const sess = Math.random().toString(36).slice(2, 10);
   const R = new Map();                                   // 其他人：uid → { 狀態、連線、影音元素 }
   let joined = false, camT = null, micT = null, scrT = null, hb = 0, peerUnsub = null, roomUnsub = null, sigUnsub = null, chatUnsub = null, chain = Promise.resolve();
-  let tab = "meet", isOpen = false, unread = 0, chatReady = false, lastDraw = 0, lastPanel = 0, sweepAt = 0, lastN = -1, peersFirst = true, mesh = null, scene3 = null, dead = false;
-  let locked = false, lockSeen = false;
+  let tab = "meet", isOpen = false, unread = 0, chatReady = false, lastDraw = 0, lastPanel = 0, sweepAt = 0, lastN = -1, peersFirst = true, mesh = null, bigMesh = null, scene3 = null, dead = false;
+  let locked = false, lockSeen = false, hall = false, hudMin = false, chatArr = [];
   const canMedia = !!(window.RTCPeerConnection && navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
   const canShare = !!(navigator.mediaDevices && navigator.mediaDevices.getDisplayMedia);
 
@@ -186,7 +202,7 @@ export function createMeeting(c) {
     if (roomUnsub) return;
     roomUnsub = onSnapshot(roomRef, snap => {
       const was = locked; locked = !!(snap.exists() && snap.data().locked);
-      if (lockSeen && was !== locked && (isOpen || joined)) note(locked ? "🔒 管理員已鎖定會議室，其他人無法加入" : "🔓 會議室已解除鎖定");
+      if (lockSeen && was !== locked && (isOpen || joined || hall)) note(locked ? "🔒 管理員已鎖定會議室，其他人無法加入" : "🔓 會議室已解除鎖定");
       lockSeen = true; paint();
     }, e => { roomUnsub = null; console.warn("會議室鎖定狀態讀取失敗（Firestore Rules 可能尚未更新）", e.code || e.message); });
   }
@@ -246,7 +262,7 @@ export function createMeeting(c) {
     for (const r of R.values()) closeAll(r);
     if (sigUnsub) { sigUnsub(); sigUnsub = null; }
     deleteDoc(doc(db, "meetRooms", ROOM, "peers", uid)).catch(() => {});
-    if (!isOpen) stopChat();
+    if (!isOpen && !hall) stopChat();
     paint();
   }
   async function toggleCam() {
@@ -290,8 +306,9 @@ export function createMeeting(c) {
     } catch (_) { /* 使用者取消 */ }
     paint();
   }
+  const act = a => ({ join, leave, cam: toggleCam, mic: toggleMic, share: toggleShare, lock: () => setLock(!locked) })[a]?.();
 
-  /* ── 合成畫面：3D 投影幕用一張 1280×720 的主畫布；會議視窗另有一張可升到 1920×1080 的畫布 ──
+  /* ── 合成畫面：3D 螢幕用一張 1280×720 的主畫布；會議視窗另有一張可升到 1920×1080 的畫布 ──
      所有版面都用 1280×720 的「邏輯座標」，畫到不同大小的畫布時只改縮放比例。 */
   const cvM = document.createElement("canvas"); cvM.width = CW; cvM.height = CH; const gM = cvM.getContext("2d");
   const tex = new THREE.CanvasTexture(cvM); tex.colorSpace = THREE.SRGBColorSpace;
@@ -320,12 +337,12 @@ export function createMeeting(c) {
       g.fillStyle = "#fff"; g.font = `bold 40px ${EMOJI}`; g.fillText(L.length ? `${L.length} 人正在開會` : "目前沒有人開會", CW / 2, 300);
       if (L.length) { g.fillStyle = "#cfd8e8"; g.font = `28px ${EMOJI}`; g.fillText(L.slice(0, 6).map(r => r.name).join("、") + (L.length > 6 ? "…" : ""), CW / 2, 370, CW - 120); }
       if (locked) { g.fillStyle = "#ff9a9a"; g.font = `bold 34px ${EMOJI}`; g.fillText("🔒 會議室已鎖定", CW / 2, 480); }
-      else { g.fillStyle = "#ffd24a"; g.font = `bold 32px ${EMOJI}`; g.fillText("點投影幕 → 視訊會議，即可加入", CW / 2, 480); }
+      else { g.fillStyle = "#ffd24a"; g.font = `bold 32px ${EMOJI}`; g.fillText("按下方「📹 加入會議」即可加入", CW / 2, 480); }
       return;
     }
     const L = []; L.push({ key: "me", name: myName + "（我）", cam: !!camT, mic: !!micT, v: selfV }); for (const r of liveList()) L.push({ key: r.id, name: r.name, cam: r.cam, mic: r.mic, v: r.v });
     const sh = shareSrc();
-    // 單獨觀看（只在會議視窗；3D 投影幕永遠顯示全部）
+    // 單獨觀看（只在會議視窗；3D 螢幕永遠顯示全部）
     if (panelMode && pin) {
       if (pin === "share" && sh) {
         g.fillStyle = "#000"; g.fillRect(0, 0, CW, CH); fit(sh.v, 0, 0, CW, CH, false);
@@ -349,29 +366,32 @@ export function createMeeting(c) {
   }
   function paintMain() { g = gM; g.setTransform(1, 0, 0, 1, 0, 0); hits = null; scene(false); tex.needsUpdate = true; }
 
-  /* ── 會議視窗（視訊＋聊天室） ── */
+  /* ── 會議視窗（視訊＋聊天室；可放大、單獨觀看、全螢幕） ── */
   const panel = document.createElement("div"); panel.className = "mt-panel hidden";
   panel.innerHTML = `<div class="mt-head"><b>📹 公共會議室</b><small class="mt-count"></small><button type="button" data-x aria-label="收起">×</button></div>
 <div class="mt-tabs"><button type="button" data-tab="meet" class="on">視訊會議</button><button type="button" data-tab="chat">💬 聊天室<i class="mt-badge hidden"></i></button></div>
 <div class="mt-body"><div class="mt-pane on" data-pane="meet"><div class="mt-view"><div class="mt-zoom"><canvas width="${CW}" height="${CH}"></canvas></div><div class="mt-pinhint hidden"></div><div class="mt-vtools"><button type="button" data-v="out" aria-label="縮小">－</button><b class="mt-zv">100%</b><button type="button" data-v="in" aria-label="放大">＋</button><button type="button" data-v="reset">重設</button><button type="button" data-v="fs" aria-label="全螢幕">⛶</button></div></div><div class="mt-ctl"></div><p class="mt-hint"></p></div>
 <div class="mt-pane" data-pane="chat"><div class="mt-msgs"></div><div class="mt-send"><input maxlength="300" placeholder="輸入訊息…"><button type="button">送出</button></div></div></div>`;
   const chip = document.createElement("button"); chip.type = "button"; chip.className = "mt-chip hidden";
-  c.uiRoot.appendChild(panel); c.uiRoot.appendChild(chip);
-  const q = s => panel.querySelector(s);
+  /* 會議廳場景內的按鈕列與聊天室（進會議廳才顯示） */
+  const hud = document.createElement("div"); hud.className = "mt-hud hidden";
+  hud.innerHTML = `<div class="mt-hc"></div><div class="mt-cb"><div class="mt-cbh"><span>💬 聊天室</span><i class="mt-badge hidden"></i><button type="button" data-ct aria-label="收合">－</button></div><div class="mt-cbm"></div><div class="mt-cbs"><input maxlength="300" placeholder="說點什麼…"><button type="button">送出</button></div></div>`;
+  c.uiRoot.appendChild(panel); c.uiRoot.appendChild(chip); c.uiRoot.appendChild(hud);
+  const q = s => panel.querySelector(s), hq = s => hud.querySelector(s);
   const view = q(".mt-view"), zoomEl = q(".mt-zoom"), cvP = q(".mt-zoom canvas"), gP = cvP.getContext("2d");
   chip.onclick = () => show();
   q("[data-x]").onclick = () => hide();
   panel.querySelectorAll("[data-tab]").forEach(b => b.onclick = () => setTab(b.dataset.tab));
-  q(".mt-ctl").onclick = e => {
-    const a = e.target.closest("[data-a]"); if (!a) return;
-    ({ join, leave, cam: toggleCam, mic: toggleMic, share: toggleShare, lock: () => setLock(!locked) })[a.dataset.a]?.();
-  };
-  const input = q(".mt-send input");
-  function send() { const text = input.value.trim().slice(0, 300); if (!text) return; input.value = ""; addDoc(chatCol, { uid, name: myName, text, t: Date.now() }).catch(() => note("訊息送出失敗：請確認 Firestore Rules 已更新，或會議室已鎖定")); }
-  q(".mt-send button").onclick = send;
-  input.addEventListener("keydown", e => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); send(); } });
+  q(".mt-ctl").onclick = e => { const a = e.target.closest("[data-a]"); if (a) act(a.dataset.a); };
+  hq(".mt-hc").onclick = e => { const a = e.target.closest("[data-a]"); if (a) act(a.dataset.a); };
+  function sendFrom(el) { const text = el.value.trim().slice(0, 300); if (!text) return; el.value = ""; addDoc(chatCol, { uid, name: myName, text, t: Date.now() }).catch(() => note("訊息送出失敗：請確認 Firestore Rules 已更新")); }
+  const input = q(".mt-send input"), hinput = hq(".mt-cbs input");
+  q(".mt-send button").onclick = () => sendFrom(input);
+  hq(".mt-cbs button").onclick = () => sendFrom(hinput);
+  input.addEventListener("keydown", e => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); sendFrom(input); } });
+  hinput.addEventListener("keydown", e => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); sendFrom(hinput); } });
+  hq("[data-ct]").onclick = () => { hudMin = !hudMin; hq(".mt-cb").classList.toggle("min", hudMin); hq("[data-ct]").textContent = hudMin ? "＋" : "－"; if (!hudMin) { unread = 0; renderHud(); } paint(); };
 
-  /* ── 會議視窗畫面：縮放、平移、單獨觀看、全螢幕 ── */
   const Zs = { z: 1, x: 0, y: 0 };
   let fsOn = false, home = null;
   const geom = () => { const W = view.clientWidth || 1, H = view.clientHeight || 1, cw = Math.min(W, H * CW / CH), ch = cw * CH / CW; return { W, H, cw, ch, ox: (W - cw) / 2, oy: (H - ch) / 2 }; };
@@ -431,7 +451,7 @@ export function createMeeting(c) {
     if (fsOn) return; fsOn = true; home = { p: view.parentNode, n: view.nextSibling };
     document.body.appendChild(view); view.classList.add("mt-fs");
     try { const rq = view.requestFullscreen || view.webkitRequestFullscreen; const pr = rq && rq.call(view); if (pr && pr.catch) pr.catch(() => {}); } catch (_) { /* 改用滿版 */ }
-    q("[data-v=fs]") || 0; view.querySelector("[data-v=fs]").textContent = "🗗"; resetZ(); paintPanel();
+    view.querySelector("[data-v=fs]").textContent = "🗗"; resetZ(); paintPanel();
   }
   function exitFs() {
     if (!fsOn) return; fsOn = false;
@@ -451,13 +471,15 @@ export function createMeeting(c) {
     else applyZ();
     paint();
   }
+  /* ── 聊天室（大視窗與場景左下角共用同一份訊息；聊天不受會議室鎖定影響） ── */
   function startChat() {
     if (chatUnsub) return; chatReady = false;
     chatUnsub = onSnapshot(query(chatCol, orderBy("t", "desc"), limit(60)), snap => {
-      const arr = snap.docs.map(d => d.data()).reverse(); renderChat(arr);
+      chatArr = snap.docs.map(d => d.data()).reverse(); renderChat(chatArr); renderHud();
       if (chatReady) snap.docChanges().forEach(ch => {
         if (ch.type !== "added") return; const m = ch.doc.data();
-        if (m.uid !== uid && !(isOpen && tab === "chat")) { unread++; if (joined) note(`💬 ${m.name}：${String(m.text).slice(0, 30)}`); }
+        const seen = (isOpen && tab === "chat") || (hall && !hudMin);
+        if (m.uid !== uid && !seen) { unread++; if (joined) note(`💬 ${m.name}：${String(m.text).slice(0, 30)}`); }
       });
       chatReady = true; paint();
     }, e => { chatUnsub = null; console.warn("聊天室讀取失敗（Firestore Rules 可能尚未更新）", e.code || e.message); });
@@ -473,42 +495,71 @@ export function createMeeting(c) {
     }
     if (atEnd || !chatReady) box.scrollTop = box.scrollHeight;
   }
+  function renderHud() {
+    const box = hq(".mt-cbm"), atEnd = box.scrollHeight - box.scrollTop - box.clientHeight < 40; box.innerHTML = "";
+    const arr = chatArr.slice(-14);
+    if (!arr.length) { const e = document.createElement("div"); e.className = "mt-cbe"; e.textContent = "還沒有訊息，說聲嗨吧！"; box.appendChild(e); return; }
+    for (const m of arr) {
+      const d = document.createElement("div"), b = document.createElement("b"), p = document.createElement("span");
+      d.className = "mt-cm" + (m.uid === uid ? " me" : ""); b.textContent = (m.name || "學員") + "："; p.textContent = m.text || ""; d.append(b, p); box.appendChild(d);
+    }
+    if (atEnd || !chatReady) box.scrollTop = box.scrollHeight;
+  }
+
+  const bt = (a, txt, cls = "", dis = false) => `<button type="button" data-a="${a}" class="${cls}" ${dis ? "disabled" : ""}>${txt}</button>`;
+  function ctlHtml(short) {
+    const lockBtn = admin ? bt("lock", locked ? (short ? "🔓 解鎖" : "🔓 解除鎖定") : (short ? "🔒 鎖定" : "🔒 鎖定會議室"), "lock") : "";
+    if (!joined) return bt("join", locked && !admin ? "🔒 已鎖定" : "📹 加入會議", "go", !canMedia || (locked && !admin)) + lockBtn;
+    return bt("cam", camT ? (short ? "🎥 關鏡頭" : "🎥 關閉鏡頭") : (short ? "🎥 開鏡頭" : "🎥 開啟鏡頭"), camT ? "on" : "")
+      + bt("mic", micT ? (short ? "🎤 關麥克風" : "🎤 關閉麥克風") : (short ? "🎤 開麥克風" : "🎤 開啟麥克風"), micT ? "on" : "")
+      + bt("share", scrT ? (short ? "🖥 停止" : "🖥 停止分享") : (short ? "🖥 分享" : "🖥 分享畫面"), scrT ? "on" : "", !canShare)
+      + lockBtn + bt("leave", short ? "離開" : "離開會議", "red");
+  }
+  const setHtml = (el, html) => { if (el._h !== html) { el._h = html; el.innerHTML = html; } };   // 內容沒變就不重建，避免按到一半按鈕被換掉
   function paint() {
     const n = liveList().length + (joined ? 1 : 0); lastN = liveList().length;
     const cnt = q(".mt-count"); cnt.textContent = (locked ? "🔒 已鎖定・" : "") + (joined ? `會議中・${n} 人` : (n ? `${n} 人在會議中` : "尚無人開會")); cnt.classList.toggle("lk", locked);
-    const b = (a, txt, cls = "", dis = false) => `<button type="button" data-a="${a}" class="${cls}" ${dis ? "disabled" : ""}>${txt}</button>`;
-    const lockBtn = admin ? b("lock", locked ? "🔓 解除鎖定" : "🔒 鎖定會議室", "lock") : "";
-    q(".mt-ctl").innerHTML = !joined ? b("join", locked && !admin ? "🔒 已鎖定" : "📹 加入會議", "go", !canMedia || (locked && !admin)) + lockBtn
-      : b("cam", camT ? "🎥 關閉鏡頭" : "🎥 開啟鏡頭", camT ? "on" : "") + b("mic", micT ? "🎤 關閉麥克風" : "🎤 開啟麥克風", micT ? "on" : "") + b("share", scrT ? "🖥 停止分享" : "🖥 分享畫面", scrT ? "on" : "", !canShare) + lockBtn + b("leave", "離開會議", "red");
+    setHtml(q(".mt-ctl"), ctlHtml(false));
+    if (hall) setHtml(hq(".mt-hc"), ctlHtml(true));
     const hint = q(".mt-hint"); hint.classList.toggle("lk", locked && !admin && !joined);
     hint.textContent = !canMedia ? "此瀏覽器不支援視訊會議。"
       : locked && !admin && !joined ? "🔒 會議室已被管理員鎖定，目前無法加入。"
       : !joined ? "加入後預設關閉鏡頭與麥克風，可隨時開啟；畫面與聲音只會傳給已加入的人。" + (admin && locked ? "（你是管理員，可以直接加入）" : "")
       : "點一下任一畫面可單獨放大；＋／－、滾輪、雙指可縮放，拖曳平移，⛶ 全螢幕。請戴耳機以免回音。" + (locked ? "（會議室已鎖定，其他人無法加入）" : "") + (canShare ? "" : "（此裝置不支援分享畫面，請用電腦版瀏覽器）");
     const bd = panel.querySelector(".mt-badge"); bd.textContent = unread > 9 ? "9+" : unread; bd.classList.toggle("hidden", !unread);
-    chip.classList.toggle("hidden", !(joined && !isOpen)); chip.textContent = `📹 會議中・${n} 人${locked ? "・🔒" : ""}${unread ? "・💬" + unread : ""}`;
+    const hb2 = hq(".mt-badge"); hb2.textContent = unread > 9 ? "9+" : unread; hb2.classList.toggle("hidden", !(unread && hudMin));
+    chip.classList.toggle("hidden", !(joined && !isOpen && !hall)); chip.textContent = `📹 會議中・${n} 人${locked ? "・🔒" : ""}${unread ? "・💬" + unread : ""}`;
   }
   function show() { isOpen = true; panel.classList.remove("hidden"); subPeers(); startChat(); setTab(tab); applyZ(); paintMain(); paintPanel(); }
-  function hide() { exitFs(); isOpen = false; panel.classList.add("hidden"); if (!joined) stopChat(); paint(); }
+  function hide() { exitFs(); isOpen = false; panel.classList.add("hidden"); if (!joined && !hall) stopChat(); paint(); }
+  // town.js 進出會議廳時呼叫：顯示／隱藏場景內的按鈕與聊天室，以及大螢幕
+  function setHall(on) {
+    on = !!on; if (hall === on) return; hall = on; hud.classList.toggle("hidden", !on);
+    if (on) { subPeers(); startChat(); if (!hudMin) unread = 0; renderHud(); paintMain(); }
+    else if (!joined && !isOpen) stopChat();
+    paint();
+  }
 
   const onHide = () => { if (joined) deleteDoc(doc(db, "meetRooms", ROOM, "peers", uid)).catch(() => {}); };
   window.addEventListener("pagehide", onHide);
   paint();
 
   return {
-    /* 在 3D 世界放一塊投影幕畫面；s = { x, y, z, w }（w＝寬度，高度依 16:9） */
-    attach(scene, s) {
+    /* 在 3D 世界放螢幕：s＝會議廳外看到的小螢幕、big＝進會議廳室內時顯示的大螢幕；都是 { x, y, z, w }（w＝寬度，高度依 16:9） */
+    attach(scene, s, big) {
       scene3 = scene;
-      mesh = new THREE.Mesh(new THREE.PlaneGeometry(s.w, s.w * 9 / 16), new THREE.MeshBasicMaterial({ map: tex, side: THREE.DoubleSide, fog: false }));
-      mesh.position.set(s.x, s.y, s.z); mesh.renderOrder = 3; mesh.visible = false; scene.add(mesh);
+      const mk = p => { const m = new THREE.Mesh(new THREE.PlaneGeometry(p.w, p.w * 9 / 16), new THREE.MeshBasicMaterial({ map: tex, side: THREE.DoubleSide, fog: false })); m.position.set(p.x, p.y, p.z); m.renderOrder = 3; m.visible = false; scene.add(m); return m; };
+      mesh = mk(s); if (big) bigMesh = mk(big);
     },
+    setHall,
     update(t, now, dist) {
       if (dead) return;
-      if (dist < 520) subPeers(); else if (!joined && !isOpen && peerUnsub && dist > 800) unsubPeers();
+      if (dist < 520) subPeers(); else if (!joined && !isOpen && !hall && peerUnsub && dist > 800) unsubPeers();
       if (now - sweepAt > 2000) { sweepAt = now; reconcile(); if (liveList().length !== lastN) paint(); }
       const on = joined || liveList().length > 0 || locked;
-      if (mesh) mesh.visible = on;
-      if (on && now - lastDraw > (joined ? 90 : 700)) { lastDraw = now; paintMain(); }
+      if (mesh) mesh.visible = on && !hall;                // 會議廳外：有人開會才顯示小螢幕
+      if (bigMesh) bigMesh.visible = hall;                 // 會議廳內：大螢幕一直顯示
+      if ((on || hall) && now - lastDraw > (joined ? 90 : 700)) { lastDraw = now; paintMain(); }
       if (isOpen && tab === "meet" && now - lastPanel > (joined ? 90 : 700)) { lastPanel = now; paintPanel(); }
     },
     open: show, close: hide, joined: () => joined, locked: () => locked,
@@ -520,8 +571,8 @@ export function createMeeting(c) {
       if (was) deleteDoc(doc(db, "meetRooms", ROOM, "peers", uid)).catch(() => {});
       if (sigUnsub) sigUnsub(); if (peerUnsub) peerUnsub(); if (chatUnsub) chatUnsub(); if (roomUnsub) roomUnsub();
       sigUnsub = peerUnsub = chatUnsub = roomUnsub = null;
-      panel.remove(); chip.remove(); hold.remove(); view.remove();
-      if (mesh && scene3) { scene3.remove(mesh); mesh.geometry.dispose(); mesh.material.dispose(); }
+      panel.remove(); chip.remove(); hud.remove(); hold.remove(); view.remove();
+      [mesh, bigMesh].forEach(m => { if (m && scene3) { scene3.remove(m); m.geometry.dispose(); m.material.dispose(); } });
       tex.dispose();
     }
   };

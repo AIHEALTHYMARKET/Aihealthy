@@ -159,6 +159,66 @@ export async function flush() {
   catch (e) { console.error("遊戲存檔失敗", e); pend.coins += p.coins; pend.earn += p.earn; dirty = true; }
 }
 
+/* ═════════ 跟進網站任務（跨專案）═════════ */
+const FOLLOW_CFG = { apiKey: "AIzaSyAj2yhiiVg07faOhPVNYIrnzmXobrm8_xo", authDomain: "follow-2041f.firebaseapp.com", projectId: "follow-2041f", appId: "1:577807614922:web:a067e166e19baae7ae0533", messagingSenderId: "577807614922" };
+const FQ_COIN = 500;
+let fApp = null, fAuth = null, fDb = null, fUser = null, fqData = null, fqState = "init";   // init / unlinked / mismatch / none / ok
+function fqInit() {
+  if (fApp) return Promise.resolve();
+  fApp = initializeApp(FOLLOW_CFG, "follow"); fAuth = getAuth(fApp); fDb = getFirestore(fApp);
+  return new Promise(res => onAuthStateChanged(fAuth, u => { fUser = u; res(); }));
+}
+async function loadFollow() {
+  fqData = null; await fqInit();
+  if (!fUser) { fqState = "unlinked"; return; }
+  if (user?.email && fUser.email !== user.email) { fqState = "mismatch"; return; }
+  try {
+    const s = await getDoc(doc(fDb, "questSync", fUser.uid));
+    if (s.exists()) { fqData = s.data(); fqState = "ok"; } else fqState = "none";
+  } catch (e) { fqState = "none"; console.warn("讀取跟進任務失敗", e.code || e.message); }
+}
+async function fqLink() {
+  try { await fqInit(); await signInWithPopup(fAuth, new GoogleAuthProvider()); await refreshFollow(); }
+  catch (e) { if (e.code !== "auth/popup-closed-by-user" && e.code !== "auth/cancelled-popup-request") note("連結失敗：" + (e.code || e.message)); }
+}
+function fqTasks() {
+  if (fqState !== "ok" || !fqData) return null;
+  const live = fqData.d === today(), base = live ? (fqData.base | 0) : 0, over = live ? (fqData.over | 0) : 0, tgt = base <= 5 ? 0 : Math.floor(base / 2);
+  return [
+    { id: "over", title: base <= 5 ? "逾期事項全部歸零" : `逾期事項減半（降到 ${tgt} 項以下）`, sub: live ? `今日起始 ${base} 項 → 目前 ${over} 項` : "今天還沒開啟跟進網站", done: live && over <= tgt, free: live && base === 0 },
+    { id: "fu", title: "跟進 5 位顧客", sub: `今天 ${live ? fqData.fu | 0 : 0} / 5 位`, done: live && (fqData.fu | 0) >= 5 },
+    { id: "opp", title: "邀約 1 位 Opp", sub: `今天 ${live ? fqData.opp | 0 : 0} / 1 位`, done: live && (fqData.opp | 0) >= 1 }
+  ];
+}
+function fqClaim() {
+  const T = fqTasks(); if (!state || !T) return;
+  const t = today(); if (!state.fq || state.fq.d !== t) { state.fq = { d: t, done: {} }; dirty = true; }
+  T.forEach(k => {
+    if (!k.done || state.fq.done[k.id]) return;
+    state.fq.done[k.id] = true; dirty = true; schedule();
+    if (!k.free) award(FQ_COIN, `跟進任務：${k.title}`);
+  });
+  if (T.every(k => k.done) && !state.owned.includes("wing_glow")) {
+    state.owned.push("wing_glow"); state.equipped.wings = "wing_glow"; dirty = true; schedule();
+    setTimeout(() => note("✨ 全部跟進任務完成！獲得「發光的翅膀」"), 2900); world?.refresh();
+  }
+}
+async function refreshFollow() { if (!state) return; await loadFollow(); fqClaim(); if (gameOpen() && tab === "follow") paintPanel(); }
+document.addEventListener("visibilitychange", () => { if (!document.hidden) refreshFollow(); });
+setInterval(() => { if (state && !document.hidden && fqState === "ok") refreshFollow(); }, 120000);
+function paintFollow() {
+  const b = $("gBody"), T = fqTasks();
+  const row = (ok, t, s) => `<div class="g-task${ok ? " ok" : ""}"><span>${ok ? "✓" : "○"}</span><div><b>${t}</b><small>${s}</small></div></div>`;
+  if (fqState === "unlinked" || fqState === "mismatch") {
+    b.innerHTML = `<p class="form-hint">有使用「跟進網站」的學員，可在這裡領取跟進任務獎勵。請用跟進網站的同一個 Google 帳號（${esc(user.email || "")}）連結一次。</p>${fqState === "mismatch" ? `<p class="form-hint">目前連結的是 ${esc(fUser?.email || "")}，Email 不同，請重新連結。</p>` : ""}<button class="btn btn-primary" data-link>連結跟進網站</button>`;
+    b.querySelector("[data-link]").onclick = fqLink; return;
+  }
+  if (!T) { b.innerHTML = `<div class="empty-state">跟進網站還沒有你的資料。請先登入跟進網站（需管理員已批准），再按重新整理。</div><button class="btn btn-ghost" data-rf style="margin-top:10px">重新整理</button>`; b.querySelector("[data-rf]").onclick = refreshFollow; return; }
+  const got = state.fq?.d === today() ? state.fq.done : {}, wing = state.owned.includes("wing_glow");
+  b.innerHTML = `<p class="form-hint">在跟進網站完成後回到遊戲會自動同步（切回畫面或每 2 分鐘），也可手動重新整理。每項 ${FQ_COIN} coin，每天各領一次。</p><div class="g-tasks">${T.map(k => row(k.done, esc(k.title), `${esc(k.sub)}｜${k.free ? "今天沒有逾期，免做" : got[k.id] ? "已領 " + FQ_COIN + " coin" : "+" + FQ_COIN + " coin"}`)).join("")}${row(wing, "✨ 發光的翅膀", wing ? "已解鎖，到「造型商店 → 翅膀」穿戴" : "同一天完成全部三項任務就永久解鎖")}</div><button class="btn btn-ghost" data-rf style="margin-top:10px">重新整理</button>`;
+  b.querySelector("[data-rf]").onclick = refreshFollow;
+}
+
 /* ═════════ 賺 coin ═════════ */
 function award(n, why) {
   if (!state || n <= 0) return;
@@ -662,10 +722,11 @@ function paintStyle() {
 async function pick(it) {
   const eq = state.equipped;
   if (state.owned.includes(it.id)) {
-    if (eq[it.slot] === it.id) { if (it.slot === "hair" || it.slot === "accessory") eq[it.slot] = ""; }
+    if (eq[it.slot] === it.id) { if (it.slot === "hair" || it.slot === "accessory" || it.slot === "wings") eq[it.slot] = ""; }
     else eq[it.slot] = it.id;
     dirty = true; schedule(); paintStyle(); return;
   }
+  if (it.quest) { note("完成全部跟進任務才能解鎖"); return; }
   if (it.minRank > rank) { note(`需要達成「${RANKS[it.minRank]}」獎銜才能購買`); return; }
   if (state.coins < it.price) { note(`coin 不足，還差 ${it.price - state.coins}`); return; }
   if (!await ask(`用 ${it.price} coin 購買「${it.name}」？`)) return;

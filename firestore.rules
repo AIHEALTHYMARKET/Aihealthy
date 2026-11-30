@@ -360,7 +360,6 @@ service cloud.firestore {
     match /meetRooms/{roomId}/peers/{peerId} {
       allow read: if signedIn();
       allow create, update: if signedIn() && roomId == "main" && request.auth.uid == peerId
-        && (isAdmin() || !meetLocked() || meetMember(request.auth.uid))
         && request.resource.data.keys().hasOnly(["name","t","cam","mic","sc","sess"])
         && request.resource.data.name is string && request.resource.data.name.size() <= 40
         && request.resource.data.t is number

@@ -1,14 +1,18 @@
 /* ═════════ 皇家電影院（住宅區）═════════
    ・宮殿外觀：金頂角塔、紅色屋頂＋金色圓頂、柱廊、紅地毯台階、門楣上的跑馬燈招牌（顯示現正放映）。
    ・20 個座位（5 排 × 4 位，集中在正中央、無走道），地板由前往後微微升高。
-   ・【新】走進電影院時，town.js 會切成「室內畫面」：草地、街道、別人的家全部隱藏，外牆、屋頂、柱廊、天花板也隱藏，
+   ・【新】銀幕＝電影院的寬度：左右一路撐到兩側牆邊（邊緣有金框），16:9。為了放得下這麼大的銀幕，
+     電影院整體加高（HW）。想要矮一點：把 HW 調小，銀幕會依高度自動等比縮小（仍是 16:9、置中）。
+   ・走進電影院時，town.js 會切成「室內畫面」：草地、街道、別人的家全部隱藏，外牆、屋頂、柱廊、天花板也隱藏，
      只剩舞台、銀幕、座位與四面內牆；朝向鏡頭的那面牆會自動壓低（像娃娃屋），看得到整個廳。
-     坐上座位後切換成「第一人稱視角」：天花板與全高內牆出現，播放時周圍場景自動調暗。
+   ・坐上座位後切換成「第一人稱視角」：天花板與全高內牆出現，播放時周圍場景自動調暗。
+     【新】坐下後一樣可以縮放（雙指／滾輪）：放大＝畫面更大（鏡頭拉近）；縮小＝鏡頭往後拉遠，看到更多。
    ・場次由管理員在後台設定（連結＋開始時間）。時間一到，坐在座位上的人畫面會「自動開始播放」，
      中途才入座的人會自動跳到目前的進度（大家看到的畫面同步）。
    ・影片來源：YouTube 連結，或 https 開頭的 .mp4／.webm 直連網址。
    ctx: { api, root, solids, uiRoot, canvas, tagsEl, proxy, addMarker, label, getPos, sitting, walkTo, flash, view, note }
    api: { shows()→[{id,title,src,start(ms),dur(分鐘,可無)}], now()→校正後的現在時間(ms), reload() }
+   camera(cam, zoom)：zoom＝town.js 目前的縮放倍率（0.5～6）。
    回傳的 venue：給 town.js 的「場館室內模式」使用（範圍、牆、開關）。 */
 import * as THREE from "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js";
 import { Bld, MAT, MODEL } from "./world.js";
@@ -19,12 +23,12 @@ export const CIN = { cx: 1760, cz: 75, w: 200, d: 130 };
 const CX = CIN.cx, CZ = CIN.cz, X0 = CX - CIN.w / 2, X1 = CX + CIN.w / 2, Z0 = CZ - CIN.d / 2, Z1 = CZ + CIN.d / 2;   // x 1660‥1860、z 10‥140
 export const CIN_STAND = { x: CX, y: Z1 + 16 };                 // 大門前站的位置
 export const CIN_IN = { x: CX, y: Z1 - 20 };                    // 走進大廳
-const WALL = 6, HW = 54, FH = 58, DOOR = 18, STAIR = 12, FLR = 0.04;
-const ZS = Z0 + WALL + 1;                                       // 銀幕所在的 z
-const SC = { w: 84, h: 47.25, y0: 3 };                          // 銀幕大小（16:9）與離地高度
+const WALL = 6, HW = 118, FH = HW + 4, BAND = 58, DOOR = 18, STAIR = 12, FLR = 0.04;   // HW＝牆高（要放下全寬 16:9 的銀幕）
+const IW = CIN.w - 2 * WALL, ZS = Z0 + WALL + 1;                // IW＝室內寬、ZS＝銀幕所在的 z
+const SCH = Math.min(IW * 9 / 16, HW - 12), SC = { w: SCH * 16 / 9, h: SCH, y0: 4 };   // 銀幕：寬＝室內寬（16:9），離地高度 4
 const ROWS = [56, 70, 84, 98, 112], COLS = [-30, -10, 10, 30];   // 5 排 × 4 位，集中在正中央
 const SLOPE0 = 40, SLOPE = 0.08, ZL = ROWS[ROWS.length - 1], YMAX = (ZL - SLOPE0) * SLOPE;
-const EYE = 14.5, BASE_FOV = 35;
+const EYE = 14.5, BASE_FOV = 35, MAX_FOV = 110;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const EMOJI = '"Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji","Noto Sans TC",sans-serif';
 
@@ -103,22 +107,25 @@ export function createCinema(ctx) {
 
   /* ── 外觀（會淡出）：牆、屋頂、角塔、圓頂 ── */
   const shellMat = MAT.clone(); shellMat.transparent = true;
-  const sb = new Bld([CX, 24, CZ]);
+  const sb = new Bld([CX, HW / 2, CZ]);
   sb.box(WALLC, CIN.w, HW, WALL, CX, 0, Z0 + WALL / 2);
   sb.box(WALLC, WALL, HW, CIN.d, X0 + WALL / 2, 0, CZ); sb.box(WALLC, WALL, HW, CIN.d, X1 - WALL / 2, 0, CZ);
   const wing = CIN.w / 2 - DOOR;
   sb.box(WALLC, wing, FH, WALL, X0 + wing / 2, 0, Z1 - WALL / 2); sb.box(WALLC, wing, FH, WALL, X1 - wing / 2, 0, Z1 - WALL / 2);
   sb.box(WALLC, DOOR * 2, FH - 36, WALL, CX, 36, Z1 - WALL / 2);
   sb.box(GOLD, CIN.w + 4, 3, WALL + 4, CX, FH, Z1 - WALL / 2); sb.box(GOLD, WALL + 3, 3, CIN.d + 3, X0 + WALL / 2, HW, CZ); sb.box(GOLD, WALL + 3, 3, CIN.d + 3, X1 - WALL / 2, HW, CZ); sb.box(GOLD, CIN.w + 3, 3, WALL + 3, CX, HW, Z0 + WALL / 2);
+  // 腰線（牆很高，中間加一圈金色腰帶）
+  sb.box(GOLD, CIN.w + 3, 3, WALL + 3, CX, BAND, Z1 - WALL / 2 + 0.2); sb.box(GOLD, WALL + 3, 3, CIN.d + 3, X0 + WALL / 2, BAND, CZ); sb.box(GOLD, WALL + 3, 3, CIN.d + 3, X1 - WALL / 2, BAND, CZ); sb.box(GOLD, CIN.w + 3, 3, WALL + 3, CX, BAND, Z0 + WALL / 2);
   sb.box("#a3162f", CIN.w + 1, 4, WALL + 1.4, CX, 6, Z1 - WALL / 2 + 0.2);                 // 紅色腰帶
-  for (const sg of [-1, 1]) for (const k of [0, 1]) { const x = CX + sg * (CIN.w / 2 - 24 - k * 32); sb.box(GOLD, 17, 28, 0.8, x, 14, Z1 + 0.2); sb.box("#33417a", 14, 25, 1, x, 15.5, Z1 + 0.5); sb.cone("#33417a", 7, 8, x, 40.5, Z1 + 0.5, Math.PI / 2, 0, 0); }
+  for (const y0 of [14, 74]) for (const sg of [-1, 1]) for (const k of [0, 1]) { const x = CX + sg * (CIN.w / 2 - 24 - k * 32); sb.box(GOLD, 17, 28, 0.8, x, y0, Z1 + 0.2); sb.box("#33417a", 14, 25, 1, x, y0 + 1.5, Z1 + 0.5); sb.cone("#33417a", 7, 8, x, y0 + 26.5, Z1 + 0.5, Math.PI / 2, 0, 0); }   // 前牆兩排拱窗
   for (const sg of [-1, 1]) sb.cyl(GOLD, 3.4, 40, CX + sg * (DOOR + 3), 0, Z1 + 1.5);                    // 大門金柱
   sb.tor(GOLD, DOOR + 1, 2.4, CX, 36, Z1 + 0.6, 0, 0, 0, Math.PI);                                       // 門上金拱
   sb.box("#2a1020", 50, 13, 1.4, CX, 40, Z1 + 0.2);                                                       // 招牌底
+  const TW = HW + 22;                                                                                    // 角塔高度
   for (const [x, z] of [[X0, Z0], [X1, Z0], [X0, Z1], [X1, Z1]]) {                                       // 四座角塔
-    sb.tcyl(WALLC, 10, 9, 70, x, 0, z); sb.cyl(GOLD, 10.8, 3, x, 46, z); sb.cyl("#a3162f", 10.4, 6, x, 52, z); sb.cyl(GOLD, 10.8, 2, x, 58, z);
-    sb.cone("#c8a02a", 12, 24, x, 70, z); sb.ball(GOLD, 2.6, x, 96, z); sb.cyl(GOLD, 0.6, 8, x, 94, z);
-    for (const a of [0, Math.PI / 2, Math.PI, 1.5 * Math.PI]) sb.box("#33417a", 3.2, 9, 1, x + Math.sin(a) * 9.4, 24, z + Math.cos(a) * 9.4, 0, a, 0);
+    sb.tcyl(WALLC, 10, 9, TW, x, 0, z); sb.cyl(GOLD, 10.8, 3, x, TW - 24, z); sb.cyl("#a3162f", 10.4, 6, x, TW - 18, z); sb.cyl(GOLD, 10.8, 2, x, TW - 12, z);
+    sb.cone("#c8a02a", 12, 24, x, TW, z); sb.ball(GOLD, 2.6, x, TW + 26, z); sb.cyl(GOLD, 0.6, 8, x, TW + 24, z);
+    for (const y of [24, 74]) for (const a of [0, Math.PI / 2, Math.PI, 1.5 * Math.PI]) sb.box("#33417a", 3.2, 9, 1, x + Math.sin(a) * 9.4, y, z + Math.cos(a) * 9.4, 0, a, 0);
   }
   { // 屋頂（四坡）＋金色屋脊＋中央圓頂
     const ov = 6, x0 = X0 - ov, x1 = X1 + ov, z0 = Z0 - ov, z1 = Z1 + ov, yR = HW + 28, ins = 60, A = [x0, HW, z0], B = [x1, HW, z0], Cc = [x1, HW, z1], D = [x0, HW, z1], R0 = [x0 + ins, yR, CZ], R1 = [x1 - ins, yR, CZ];
@@ -136,7 +143,7 @@ export function createCinema(ctx) {
   for (const dx of [-88, -62, -36, 36, 62, 88]) { const m = MODEL.pillar.mk({}, {}); m.position.set(CX + dx, 0, Z1 + 9); pg.add(m); ctx.solids.push([CX + dx - 4, Z1 + 5, CX + dx + 4, Z1 + 13]); }
   { const bb = new Bld(); for (const sg of [-1, 1]) bb.box(GOLD, 62, 3, 3, CX + sg * 62, 46, Z1 + 9); pg.add(bb.mesh()); }
 
-  /* ── 室內：地板（舞台、緩坡、大廳）、座椅、銀幕、布幔、大廳櫃台 ── */
+  /* ── 室內：地板（舞台、緩坡、大廳）、座椅、銀幕、金框、大廳櫃台 ── */
   const flo = new Bld([CX, -1e5, CZ]), ib = new Bld(), seatB = new Bld();
   const xa = X0 + WALL, xb = X1 - WALL, yl = YMAX + FLR;
   flo.quad("#5b3a22", [xa, FLR, Z0 + WALL], [xb, FLR, Z0 + WALL], [xb, FLR, SLOPE0], [xa, FLR, SLOPE0]);                                         // 舞台
@@ -151,9 +158,11 @@ export function createCinema(ctx) {
     seatB.box("#3a0a12", 13, 2, 8, x, y, z + 1); seatB.box("#b01830", 15, 3, 12, x, y + 2, z); seatB.box("#7a1020", 15, 10, 3, x, y + 4, z + 4.5);
     seatB.box(GOLD, 1.6, 6, 12, x - 8.3, y + 2, z); seatB.box(GOLD, 1.6, 6, 12, x + 8.3, y + 2, z); seatB.box(GOLD, 8, 1.4, 0.8, x, y + 12.6, z + 6.1);
   }));
-  ib.box("#0c0c10", SC.w + 4, SC.h + 4, 1.6, CX, SC.y0 - 2, ZS - 0.9);                                                                          // 銀幕框
-  for (const sg of [-1, 1]) { ib.box("#8e1228", 15, HW - 4, 3.4, CX + sg * (SC.w / 2 + 10), 0, ZS + 0.4); ib.box(GOLD, 15, 2, 3.8, CX + sg * (SC.w / 2 + 10), 6, ZS + 0.4); for (let k = 0; k < 4; k++) ib.box("#6e0d1e", 1.2, HW - 4, 3.8, CX + sg * (SC.w / 2 + 10) - 5.5 + k * 3.7, 0, ZS + 0.5); }
-  ib.box("#8e1228", SC.w + 40, 3, 3.4, CX, HW - 3.5, ZS + 0.4); ib.box(GOLD, SC.w + 40, 1.2, 3.8, CX, HW - 4.7, ZS + 0.4);                    // 上方布幔（在銀幕上緣之上）
+  // 銀幕金框：貼在最邊（左右緊貼兩側牆）
+  ib.box("#0c0c10", SC.w + 4, SC.h + 4, 1.6, CX, SC.y0 - 2, ZS - 0.9);
+  ib.box(GOLD, SC.w + 4, 2, 2.2, CX, SC.y0 + SC.h + 2, ZS - 0.7); ib.box(GOLD, SC.w + 4, 2, 2.2, CX, SC.y0 - 4, ZS - 0.7);
+  for (const sg of [-1, 1]) ib.box(GOLD, 2, SC.h + 8, 2.2, CX + sg * (SC.w / 2 + 1), SC.y0 - 4, ZS - 0.7);
+  ib.box("#8e1228", IW, 3, 3.4, CX, HW - 6, ZS + 0.4);                                                                                            // 銀幕上方布幔
   const CC = { x: X0 + 46, z: Z1 - 13 };                                                                                                          // 大廳櫃台（後排座椅後面）
   ib.box("#4a2a14", 48, 5, 10, CC.x, yl, CC.z); ib.box("#a3162f", 50, 1.4, 12, CC.x, yl + 5, CC.z);
   ib.cyl("#cfd6e0", 5, 14, CC.x - 14, yl + 6.4, CC.z); ib.ball("#ffe58a", 5.6, CC.x - 14, yl + 22, CC.z);                                         // 爆米花機
@@ -165,7 +174,7 @@ export function createCinema(ctx) {
   const screen = new THREE.Mesh(new THREE.PlaneGeometry(SC.w, SC.h), new THREE.MeshBasicMaterial({ map: scTex })); screen.position.set(CX, SC.y0 + SC.h / 2, ZS); g.add(screen);
 
   /* ── 內襯：四面內牆（室內畫面／第一人稱時顯示，室內畫面時朝鏡頭那面會壓低）＋天花板（只有第一人稱才顯示） ── */
-  const iw = CIN.w - 2 * WALL, idp = CIN.d - 2 * WALL;
+  const iw = IW, idp = CIN.d - 2 * WALL;
   const lw = new THREE.Group(); lw.visible = false; g.add(lw);
   const wallDefs = [];
   const mkWall = (nx, nz, fn) => {
@@ -174,13 +183,13 @@ export function createCinema(ctx) {
   };
   mkWall(-1, 0, b => {                                                                                  // 西牆
     const x = X0 + WALL + 1.2; b.box("#5a0f1a", 1, HW, idp, X0 + WALL + 0.5, 0, CZ);
-    b.box(GOLD, 0.8, 2, idp, x, 30, CZ); b.box(GOLD, 0.8, 2, idp, x, 6, CZ);
-    for (const z of [40, 62, 84, 106, 126]) { b.box(GOLD, 2, 5, 3, x, 22, z); b.ball("#fff0b8", 2.2, x + 2, 28, z); }
+    for (const y of [6, 30, 60, 100]) b.box(GOLD, 0.8, 2, idp, x, y, CZ);
+    for (const y of [22, 74]) for (const z of [40, 62, 84, 106, 126]) { b.box(GOLD, 2, 5, 3, x, y, z); b.ball("#fff0b8", 2.2, x + 2, y + 6, z); }
   });
   mkWall(1, 0, b => {                                                                                   // 東牆
     const x = X1 - WALL - 1.2; b.box("#5a0f1a", 1, HW, idp, X1 - WALL - 0.5, 0, CZ);
-    b.box(GOLD, 0.8, 2, idp, x, 30, CZ); b.box(GOLD, 0.8, 2, idp, x, 6, CZ);
-    for (const z of [40, 62, 84, 106, 126]) { b.box(GOLD, 2, 5, 3, x, 22, z); b.ball("#fff0b8", 2.2, x - 2, 28, z); }
+    for (const y of [6, 30, 60, 100]) b.box(GOLD, 0.8, 2, idp, x, y, CZ);
+    for (const y of [22, 74]) for (const z of [40, 62, 84, 106, 126]) { b.box(GOLD, 2, 5, 3, x, y, z); b.ball("#fff0b8", 2.2, x - 2, y + 6, z); }
   });
   mkWall(0, -1, b => { b.box("#4a0b16", iw, HW, 1, CX, 0, Z0 + WALL + 0.5); });                          // 北牆（銀幕後）
   mkWall(0, 1, b => {                                                                                    // 南牆（大門留缺口）
@@ -237,7 +246,7 @@ export function createCinema(ctx) {
     const rows = document.createElement("div"); rows.className = "cin-rows"; panel.appendChild(rows);
     if (!L.length) { const e = document.createElement("div"); e.className = "cin-row"; e.textContent = "目前沒有場次，請等待管理員安排。"; rows.appendChild(e); }
     L.forEach(s => { const r = document.createElement("div"), b = document.createElement("b"), sm = document.createElement("small"); r.className = "cin-row" + (c && c.id === s.id ? " on" : ""); b.textContent = `《${s.title}》`; sm.textContent = `${fmtDT(s.start)}　${c && c.id === s.id ? "▶ 放映中・坐到座位上即可觀看" : s.start > now ? "即將放映" : "已結束"}`; r.append(b, sm); rows.appendChild(r); });
-    const tip = document.createElement("small"); tip.style.color = "#9aa6bb"; tip.textContent = "時間一到，坐在座位上的畫面會自動開始播放，不需要按播放鍵。"; panel.appendChild(tip);
+    const tip = document.createElement("small"); tip.style.color = "#9aa6bb"; tip.textContent = "時間一到，坐在座位上的畫面會自動開始播放，不需要按播放鍵。坐下後可用雙指／滾輪縮放畫面。"; panel.appendChild(tip);
     panel.classList.remove("hidden");
   }
 
@@ -323,19 +332,22 @@ export function createCinema(ctx) {
     dim.style.opacity = fpOn && pl ? "0.72" : "0";                 // 播放時把周圍場景調暗
   }
   // 第一人稱鏡頭＋把播放器貼到銀幕上。回傳 true＝已接管鏡頭
+  // zoom（town.js 的縮放，0.5～6）：>1 鏡頭拉近、畫面更大（視角變窄）；<1 鏡頭往後拉遠（最多退到最後一排後方）
   const V = new THREE.Vector3(), corners = [[-0.5, 1], [0.5, 1], [0.5, 0], [-0.5, 0]];
-  function camera(cam) {
+  function camera(cam, zoom) {
     if (!fpOn || !seatOb) {
       if (cam.fov !== BASE_FOV) { cam.fov = BASE_FOV; cam.updateProjectionMatrix(); }
       scr.style.visibility = "hidden"; return false;
     }
-    const eyeY = seatOb.y + EYE;
-    cam.position.set(seatOb.fx, eyeY, seatOb.fz - 1.5);
-    cam.lookAt(CX, SC.y0 + SC.h * 0.5, ZS);   // 銀幕置中，椅背只剩畫面下緣一小條
+    const zc = clamp(zoom || 1, 0.5, 6), back = zc < 1 ? (1 / zc - 1) * 60 : 0;
+    const eyeY = seatOb.y + EYE + (zc < 1 ? (1 / zc - 1) * 4 : 0), ez = Math.min(seatOb.fz - 1.5 + back, Z1 - WALL - 3);
+    cam.position.set(seatOb.fx, eyeY, ez);
+    cam.lookAt(CX, eyeY + (SC.y0 + SC.h * 0.5 - eyeY) * 0.7, ZS);   // 看向銀幕偏下，椅背只剩畫面下緣一小條
     cam.updateMatrixWorld();
     let need = 0; const asp = cam.aspect || 0.6;
     for (const [u, v] of corners) { V.set(CX + u * SC.w, SC.y0 + v * SC.h, ZS).applyMatrix4(cam.matrixWorldInverse); const dz = Math.max(1, -V.z); need = Math.max(need, Math.abs(V.x) / dz / asp); }  // 只看左右
-    const fov = clamp(2 * Math.atan(need * 0.97) * 180 / Math.PI, 30, 112);   // 0.97＝左右微微超出螢幕邊
+    const fov0 = clamp(2 * Math.atan(need * 0.97) * 180 / Math.PI, 30, MAX_FOV);   // 剛好左右撐滿（前排太近時最多 110°，兩側會被裁掉，可縮小拉遠）
+    const fov = zc > 1 ? clamp(2 * Math.atan(Math.tan(fov0 * Math.PI / 360) / zc) * 180 / Math.PI, 6, MAX_FOV) : fov0;
     if (Math.abs(cam.fov - fov) > 0.05) { cam.fov = fov; cam.updateProjectionMatrix(); }
     if (pl) {
       const { w, h } = ctx.view(), pts = [];

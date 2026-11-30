@@ -36,6 +36,7 @@ const B = (id, name, breed, price, minRank = 0) => ({ id, slot: "breed", name, b
 const H = (id, name, style, color, price, minRank = 0) => ({ id, slot: "hair", name, style, color, price, minRank });
 const O = (id, name, kind, color, color2, price, minRank = 0) => ({ id, slot: "outfit", name, kind, color, color2, price, minRank });
 const A = (id, name, kind, price, minRank = 0) => ({ id, slot: "accessory", name, kind, price, minRank });
+const W = (id, name) => ({ id, slot: "wings", name, price: 0, minRank: 99, quest: true });   // 只能靠跟進任務解鎖
 export const ITEMS = [
   S("skin_1", "奶油米", "#f3dcb4", 0), S("skin_2", "橘色", "#f5a04a", 0), S("skin_3", "灰藍", "#a9b5c6", 0), S("skin_4", "巧克力", "#8a6a5a", 0), S("skin_5", "雪白", "#fbf6ee", 0),
   S("skin_m", "薄荷綠", "#9fe3c0", 150), S("skin_l", "薰衣草紫", "#c9b6f0", 150), S("skin_p", "蜜桃粉", "#ffb7c8", 150), S("skin_s", "天空藍", "#8fd0ff", 150), S("skin_g", "黃金色", "#e6c35c", 600, 7),
@@ -51,10 +52,12 @@ export const ITEMS = [
   O("outfit_sv", "銀牌西裝", "suit", "#aeb6c4", "#2b3345", 350, 2), O("outfit_bs", "寶石藍禮服", "dress", "#2a5fd0", "#f6d365", 500, 5), O("outfit_dm", "鑽石白禮服", "suit", "#f2f8ff", "#7fd3ff", 700, 7), O("outfit_cr", "皇冠金袍", "robe", "#f0c24a", "#a3162f", 1200, 11),
   A("acc_gl", "圓框眼鏡", "glasses", 60), A("acc_hp", "耳機", "phones", 120), A("acc_cap", "紅色棒球帽", "cap", 90), A("acc_bow", "蝴蝶結", "bow", 70), A("acc_bd", "金色徽章", "badge", 100),
   A("acc_halo", "鑽石光環", "halo", 400, 7), A("acc_crn", "皇冠", "crown", 800, 11)
+  A("acc_halo", ...), A("acc_crn", "皇冠", "crown", 800, 11),
+  W("wing_glow", "發光的翅膀")
 ];
 const byId = Object.fromEntries(ITEMS.map(i => [i.id, i]));
 // L.skin＝品種（含 breed）、L.fur＝毛色（含 color）
-const look = e => ({ skin: byId[e.breed] || byId.breed_tabby, fur: byId[e.skin] || byId.skin_1, hair: byId[e.hair] || null, outfit: byId[e.outfit] || byId.outfit_tee, acc: byId[e.accessory] || null });
+const look = e => ({ skin: byId[e.breed] || byId.breed_tabby, fur: byId[e.skin] || byId.skin_1, hair: byId[e.hair] || null, outfit: byId[e.outfit] || byId.outfit_tee, acc: byId[e.accessory] || null wings: byId[e.wings] || null});
 
 /* ═════════ 狀態 ═════════ */
 let db, toast, esc, run;
@@ -77,7 +80,7 @@ const gameOpen = () => { const v = $("view-game"); return !!v && !v.classList.co
 const defaults = () => ({
   coins: 0, totalEarned: 0, streak: 0, lastLogin: "", rankClaimed: 0,
   owned: ITEMS.filter(i => i.price === 0 && !i.minRank).map(i => i.id).concat(CARS.filter(c => c.price === 0 && !c.minRank).map(c => c.id)),
-  equipped: { breed: "breed_tabby", skin: "skin_1", hair: "hair_sb", outfit: "outfit_tee", accessory: "", cars: ["car_bike"] },
+  equipped: { breed: "breed_tabby", skin: "skin_1", hair: "hair_sb", outfit: "outfit_tee", accessory: "", cars: ["car_bike"],wings: "" },
   lessonAwarded: {}, noteAwarded: {}, day: { d: "", lessons: 0, notes: 0, listenCoins: 0 },
   water: WATER_MAX, waterAt: 0, garden: {}, deco: 0, decoUsed: {}
 });

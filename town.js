@@ -497,7 +497,7 @@ export function createTown(o) {
     }
 
     /* 廣場：公共會議室與周圍的樹（k===0 是東邊那棵，會擋住去球場的路，所以跳過） */
-    const pv = pavilionGroup(S0, anims); pv.g.scale.setScalar(PK); pv.g.position.set(PLAZA.x, 0, PLAZA.y); worldG.add(pv.g); pavMat = pv.mat; pavG = pv.g; pavWalls = pv.walls;
+    const pv = pavilionGroup(S0, anims); pv.g.scale.setScalar(PK); pv.g.position.set(PLAZA.x, 0, PLAZA.y); worldG.add(pv.g); pavMat = pv.mat; pavG = pv.g; pavWalls = pv.walls; pavScr = pv.scr;
     const R = (cx, cy, hx, tp, bt) => { const [a, b] = W(cx, cy); return [a - hx * PK, b - tp * PK, a + hx * PK, b + bt * PK]; };
     [[466, 34], [616, 34], [466, 132], [541, 132], [616, 132]].forEach(([x, y]) => solids.push(R(x, y, 5, 5, 5)));
     solids.push(R(541, 92, 48, 14, 2), R(541, 40, 30, 6, 4));
@@ -596,7 +596,8 @@ export function createTown(o) {
     if (!doorOb) doorOb = { home: 1, sx: PLAZA.x, sy: PLAZA.y + 70, fx: PLAZA.x, fz: PLAZA.y + 70 };
     if (!drv && blocked(pos.x, pos.y)) pos = { x: doorOb.sx, y: doorOb.sy };
     path = []; near = null; prompt();
-    for (const l of lots) if (Math.hypot(pos.x - l.cx, pos.y - l.cz) < SHOW_R) buildLot(l);hid = []; if (inVenue) hideOutdoors();
+    for (const l of lots) if (Math.hypot(pos.x - l.cx, pos.y - l.cz) < SHOW_R) buildLot(l);    VL = null; if (curV) { curV = getVL().find(v => v.id === curV.id) || null; tgtV = curV; inVenue = !!curV; }
+    hid = []; hideOutdoors(); if (curV && curV.set) curV.set(true);
   }
   const picks = () => lotPick.concat(lots.filter(l => l.built && l.proxy).map(l => l.proxy));
 

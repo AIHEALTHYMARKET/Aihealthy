@@ -743,6 +743,7 @@ function paintTasks() {
     ${row(false, "開車兜風", "走到停車位的車旁按「上車開走」，點地面前往；按「下車」把車停在原地")}
     ${row((d.fyPlays | 0) > 0, "水果合成遊戲庭", `住宅區的遊戲庭，每天免費 ${FR_FREE} 次，合成大西瓜獲勝可得 coin（今天已玩 ${d.fyPlays | 0} 次）`)}
     ${row(false, "皇家電影院", "住宅區的電影院，依管理員安排的場次，坐到座位上時間一到就自動播放")}
+    ${row(false, "貪吃蛇競技場", "住宅區最東邊的蛇形場館，10 蛇混戰，最後活下來的一隻得 80 coin（每天最多 300）")}
     ${row(false, "場館音樂", "住宅區每個場館都有背景音樂（管理員在後台指定、自動循環播放）；畫面左下角的 🔊 可以開關，瀏覽器擋住自動播放時點一下即可")}
   </div>
   <p class="eyebrow" style="margin:18px 0 6px">房子升級一覽</p><div class="g-ladder">${SCENES.map((s, i) => `<div class="g-rung${i === cur ? " now" : i < cur ? " past" : ""}"><span>${i <= cur ? "★" : "☆"}</span><div><b>${esc(s.name)}</b><small style="display:block;margin:3px 0 0">${esc(s.perks)}</small></div><small>${i ? "需「" + esc(RANKS[i * 2 - 1]) + "」" : "初始"}</small></div>`).join("")}</div>

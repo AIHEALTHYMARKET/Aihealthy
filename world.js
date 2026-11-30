@@ -356,6 +356,9 @@ export function buildCat(L) {
   const mkArm = x => part(rig, x, 15, 0, b => { b.ell(c1, 2.2, 4, 2.2, x < 0 ? -0.5 : 0.5, -3, 0); b.ell(paw, 2, 2, 2, x < 0 ? -0.6 : 0.6, -6.6, 0.3); });
   const armL = mkArm(-6.6), armR = mkArm(6.6);
   const tail = part(rig, 0, 7, -5, b => { [[0, 1.5, -2, 2.2], [0, 4, -3.6, 2.1], [0, 7, -3.4, 2], [0, 9.6, -1.8, 1.8]].forEach(([x, y, z, r], i) => b.ball(i === 3 && (pt || Bk.pat === "stripe") ? (pt || shade(body, 0.62)) : body, r, x, y, z)); });
+  // 發光的翅膀（跟進任務獎勵）：背後一對白色羽翼
+  let wingG = null;
+  if (L.wings) wingG = part(rig, 0, 13, -5.5, b => { for (const s of [-1, 1]) { b.ell("#ffffff", 1.6, 7.5, 4.8, s * 5.5, 3, -1, 0, 0, s * 0.5); b.ell("#fff4be", 1.2, 5.5, 3.4, s * 8, 0, -1, 0, 0, s * 0.7); } });
   const head = new THREE.Group(); head.position.set(0, 19.5, 0.5); rig.add(head);
   head.add(mesh3(b => {
     b.ell(body, hx, hy, hz, 0, 0, 0);
@@ -392,8 +395,9 @@ export function buildCat(L) {
   }));
   const eyes = [-1, 1].map(s => part(head, s * 4.3, 1.4, hz - 0.8, b => { b.ell("#2b2233", 2.2, 2.8, 1.2, 0, 0, 0); b.ell(Bk.eye, 1.9, 2.5, 1.1, 0, -0.2, 0.3); b.ell("#1b1424", 1, 2, 0.9, 0, -0.2, 0.6); b.ball("#fff", 0.75, -0.7, 0.9, 1.1); b.ball("#fff", 0.4, 0.8, -1, 1.1); }));
   return {
-    root, key: [L.skin.id, L.fur?.id, L.hair?.id, L.outfit.id, L.acc?.id].join("|"),
+    root, key: [L.skin.id, L.fur?.id, L.hair?.id, L.outfit.id, L.acc?.id, L.wings?.id].join("|"),
     update(t, walk, sit) {
+      if (wingG) wingG.rotation.y = Math.sin(t / 180) * 0.18;
       const s = Math.sin(t / 110), leg = sit ? -Math.PI / 2.1 : walk ? s * 0.9 : 0;
       legL.rotation.x = leg; legR.rotation.x = sit ? leg : -leg; armL.rotation.x = walk ? -s * 0.8 : sit ? Math.sin(t / 90) * 0.12 : 0; armR.rotation.x = walk ? s * 0.8 : sit ? -Math.sin(t / 90) * 0.12 : 0;
       tail.rotation.y = Math.sin(t / 240) * (walk ? 0.5 : 0.3); tail.rotation.x = sit ? -0.5 : 0;
@@ -419,25 +423,9 @@ function shot(obj, w, h, d, ty, yaw = 0.5, el = 0.3) {
 const free3 = o3 => o3.traverse(x => { x.geometry?.dispose?.(); });
 const catCache = new Map();
 
-function drawWings(g, x, y) {
-  const t = Date.now() / 380, flap = Math.sin(t) * 1.4;
-  g.save();
-  for (const s of [-1, 1]) {
-    const cx = x + s * (8 + flap * 0.4), cy = y - 18;
-    g.shadowColor = "#fff2a8"; g.shadowBlur = 10 + Math.sin(t * 1.3) * 3;   // 發光
-    g.fillStyle = "rgba(255,244,190,.35)";
-    g.beginPath(); g.ellipse(cx + s * 3, cy - 2, 9, 13, s * -0.5, 0, Math.PI * 2); g.fill();
-    g.shadowBlur = 6; g.fillStyle = "#ffffff";
-    for (let i = 0; i < 3; i++) {            // 三片羽毛
-      g.beginPath(); g.ellipse(cx + s * (2 + i * 2.6), cy - 6 + i * 4 + flap * 0.3, 3.2, 8 - i * 1.2, s * (-0.7 + i * 0.25), 0, Math.PI * 2); g.fill();
-    }
-  }
-  g.restore();
-}
-
-export function drawChar(if (L.wings) drawWings(g, x, y);g, cx, fy, L, t = 0, walk = false, face = 1, sit = false) {
+export function drawChar(g, cx, fy, L, t = 0, walk = false, face = 1, sit = false) {
   try {
-    const l2 = L.fur ? L : { ...L, fur: { color: L.skin.color } }, key = [l2.skin.id, l2.fur?.id, l2.hair?.id, l2.outfit.id, l2.acc?.id].join("|");
+    const l2 = L.fur ? L : { ...L, fur: { color: L.skin.color } }, key = [l2.skin.id, l2.fur?.id, l2.hair?.id, l2.outfit.id, l2.acc?.id, l2.wings?.id].join("|");
     let rig = catCache.get(key); if (!rig) { if (catCache.size > 60) catCache.clear(); rig = buildCat(l2); catCache.set(key, rig); }
     rig.update(t, walk, sit); rig.root.rotation.y = 0.45;
     g.drawImage(shot(rig.root, 40, 44, 78, 15, 0, 0.22), cx - 20, fy - 41, 40, 44);
@@ -941,7 +929,7 @@ export function createWorld(o) {
     if (n !== near) { near = n; prompt(); }
     const an = M.areaAt(pos.x, pos.y); if (an !== areaName) { areaName = an; o.whereEl.textContent = "📍 " + an; }
     // 貓咪（造型改變時重建）
-    const L = o.look(), l2 = L.fur ? L : { ...L, fur: { color: L.skin.color } }, lk = [l2.skin.id, l2.fur?.id, l2.hair?.id, l2.outfit.id, l2.acc?.id].join("|");
+    const L = o.look(), l2 = L.fur ? L : { ...L, fur: { color: L.skin.color } }, lk = [l2.skin.id, l2.fur?.id, l2.hair?.id, l2.outfit.id, l2.acc?.id, l2.wings?.id].join("|");
     if (lk !== rigKey) { if (rig) { scene.remove(rig.root); free3(rig.root); } rig = buildCat(l2); rigKey = lk; scene.add(rig.root); }
     if (drv) {
       const R = RIDE[drv.ob.id] || { sx: 0, top: 10, k: 0.45 }, fx = Math.sin(drv.h), fz = Math.cos(drv.h);

@@ -51,13 +51,12 @@ export const ITEMS = [
   O("outfit_lc", "白袍", "lab", "#fafafa", "#6fa8e0", 220), O("outfit_bl", "酒紅西裝外套", "suit", "#7a1f3a", "#f4f4f4", 300),
   O("outfit_sv", "銀牌西裝", "suit", "#aeb6c4", "#2b3345", 350, 2), O("outfit_bs", "寶石藍禮服", "dress", "#2a5fd0", "#f6d365", 500, 5), O("outfit_dm", "鑽石白禮服", "suit", "#f2f8ff", "#7fd3ff", 700, 7), O("outfit_cr", "皇冠金袍", "robe", "#f0c24a", "#a3162f", 1200, 11),
   A("acc_gl", "圓框眼鏡", "glasses", 60), A("acc_hp", "耳機", "phones", 120), A("acc_cap", "紅色棒球帽", "cap", 90), A("acc_bow", "蝴蝶結", "bow", 70), A("acc_bd", "金色徽章", "badge", 100),
-  A("acc_halo", "鑽石光環", "halo", 400, 7), A("acc_crn", "皇冠", "crown", 800, 11)
-  A("acc_halo", ...), A("acc_crn", "皇冠", "crown", 800, 11),
+  A("acc_halo", "鑽石光環", "halo", 400, 7), A("acc_crn", "皇冠", "crown", 800, 11),
   W("wing_glow", "發光的翅膀")
 ];
 const byId = Object.fromEntries(ITEMS.map(i => [i.id, i]));
 // L.skin＝品種（含 breed）、L.fur＝毛色（含 color）
-const look = e => ({ skin: byId[e.breed] || byId.breed_tabby, fur: byId[e.skin] || byId.skin_1, hair: byId[e.hair] || null, outfit: byId[e.outfit] || byId.outfit_tee, acc: byId[e.accessory] || null wings: byId[e.wings] || null});
+const look = e => ({ skin: byId[e.breed] || byId.breed_tabby, fur: byId[e.skin] || byId.skin_1, hair: byId[e.hair] || null, outfit: byId[e.outfit] || byId.outfit_tee, acc: byId[e.accessory] || null, wings: byId[e.wings] || null });
 
 /* ═════════ 狀態 ═════════ */
 let db, toast, esc, run;
@@ -80,13 +79,18 @@ const gameOpen = () => { const v = $("view-game"); return !!v && !v.classList.co
 const defaults = () => ({
   coins: 0, totalEarned: 0, streak: 0, lastLogin: "", rankClaimed: 0,
   owned: ITEMS.filter(i => i.price === 0 && !i.minRank).map(i => i.id).concat(CARS.filter(c => c.price === 0 && !c.minRank).map(c => c.id)),
-  equipped: { breed: "breed_tabby", skin: "skin_1", hair: "hair_sb", outfit: "outfit_tee", accessory: "", cars: ["car_bike"],wings: "" },
+  equipped: { breed: "breed_tabby", skin: "skin_1", hair: "hair_sb", outfit: "outfit_tee", accessory: "", cars: ["car_bike"], wings: "" },
   lessonAwarded: {}, noteAwarded: {}, day: { d: "", lessons: 0, notes: 0, listenCoins: 0 },
   water: WATER_MAX, waterAt: 0, garden: {}, deco: 0, decoUsed: {}
 });
 export function init(o) { ({ db, toast, esc, run } = o); }
-export function reset() { stopPresence(); resMap.clear(); onMap.clear(); zone = "town"; clearInterval(waterT);
-; world?.destroy(); world = null; worldCanvas = null; user = null; admin = false; state = null; rank = 0; rewards = []; myReqs = []; cats = []; access = {}; adCat = null; adLessons = []; doneMap = {}; frCat = null; frLessons = []; dqPool = []; progDone = {}; noteLen = {}; dqLoaded = false; cinShows = []; cinSig = ""; musicTracks = []; musicSig = ""; pend = { coins: 0, earn: 0 }; dirty = false; const st = document.querySelector("#view-game .game-stage"); if (st) st.innerHTML = "";fqData = null; fqState = "init";try { fAuth?.signOut(); } catch (_) {} }
+export function reset() {
+  stopPresence(); resMap.clear(); onMap.clear(); zone = "town"; clearInterval(waterT);
+  world?.destroy(); world = null; worldCanvas = null; user = null; admin = false; state = null; rank = 0; rewards = []; myReqs = []; cats = []; access = {}; adCat = null; adLessons = []; doneMap = {}; frCat = null; frLessons = []; dqPool = []; progDone = {}; noteLen = {}; dqLoaded = false; cinShows = []; cinSig = ""; musicTracks = []; musicSig = ""; pend = { coins: 0, earn: 0 }; dirty = false;
+  const st = document.querySelector("#view-game .game-stage"); if (st) st.innerHTML = "";
+  fqData = null; fqState = "init";
+  try { fAuth?.signOut(); } catch (_) { /* 忽略 */ }
+}
 const ensureDay = () => { if (state.day?.d !== today()) { state.day = { d: today(), lessons: 0, notes: 0, listenCoins: 0 }; dirty = true; } };
 
 // 遊戲畫面內的提示訊息（不在遊戲畫面時，退回使用全站提示）
@@ -170,7 +174,8 @@ function fqInit() {
   return new Promise(res => onAuthStateChanged(fAuth, u => { fUser = u; res(); }));
 }
 async function loadFollow() {
-  fqData = null; await fqInit();
+  fqData = null;
+  try { await fqInit(); } catch (e) { console.warn("跟進網站初始化失敗", e); fqState = "unlinked"; return; }
   if (!fUser) { fqState = "unlinked"; return; }
   if (user?.email && fUser.email !== user.email) { fqState = "mismatch"; return; }
   try {
@@ -361,8 +366,10 @@ export function daily() {
   const tasks = (dd.dq || []).map(id => dqPool.find(l => l.id === id)).filter(Boolean).map(l => ({ id: l.id, title: l.title, cat: catName(l.categoryId), done: taskDone(l.id) }));
   const reason = tasks.length ? "" : !cats.some(c => (c.dailyCount | 0) > 0) ? "none" : dqPool.length ? "done" : "off";
   const lv = state.deco | 0;
-  return { name, tasks, allDone: tasks.length > 0 && (!!dd.dqAll || tasks.every(t => t.done)), reason, earned: dd.earned | 0, goal: DAILY_GOAL, decoLv: lv, decoMax: DECO_MAX, decoNext: DECOS[lv] || "", nextRank: RANKS[rank + 1] || "",
-  fq: { state: fqState, wings: !!state.owned.includes("wing_glow"), tasks: (fqTasks() || []).map(k => ({ id: k.id, title: k.title, sub: k.sub, done: k.done })) } };
+  return {
+    name, tasks, allDone: tasks.length > 0 && (!!dd.dqAll || tasks.every(t => t.done)), reason, earned: dd.earned | 0, goal: DAILY_GOAL, decoLv: lv, decoMax: DECO_MAX, decoNext: DECOS[lv] || "", nextRank: RANKS[rank + 1] || "",
+    fq: { state: fqState, wings: !!state.owned.includes("wing_glow"), tasks: (fqTasks() || []).map(k => ({ id: k.id, title: k.title, sub: k.sub, done: k.done })) }
+  };
 }
 // 從 NPC 直接前往某個任務單元：切到該專區、點開分類、點開單元（沿用裝潢廣告的做法）
 function goTask(id) {
@@ -484,19 +491,22 @@ function startLoop() {
   const c = $("gCanvas"); if (!c || !state) return;
   if (!world || worldCanvas !== c) {
     world?.destroy(); worldCanvas = c;
-    const base = { canvas: c, rootEl: $("gView"), tagsEl: $("gTags"), whereEl: $("gWhere"), promptEl: $("gPrompt"), fadeEl: $("gFade"), esc,
+    const base = {
+      canvas: c, rootEl: $("gView"), tagsEl: $("gTags"), whereEl: $("gWhere"), promptEl: $("gPrompt"), fadeEl: $("gFade"), esc,
       theme: () => { const lv = sceneOf(rank); return { ...SCENES[lv], lv, tier: lv, rank }; },
-      look: () => look(state.equipped), deco: () => state.deco | 0, cats: () => cats, allowed, openCat, openView };
+      look: () => look(state.equipped), deco: () => state.deco | 0, cats: () => cats, allowed, openCat, openView
+    };
     if (zone === "town") {
       fishLoad(); selfHouse(); startPresence();
-      world = createTown({ ...base, db, admin, scenes: SCENES, uid: user.uid, myName: user.displayName || "我", houses: houseList, houseVer: () => houseVer + ":" + sceneOf(rank) + ":" + (state.deco | 0) + ":" + parkedIds().join(","), others: othersNow, report, enterHome: () => setZone("home", "house"), spawn: spawnAt,
-        note, catchFish, fishCount: () => basket.length, fishValue, sellFish, openFish, award ,
+      world = createTown({
+        ...base, db, admin, scenes: SCENES, uid: user.uid, myName: user.displayName || "我", houses: houseList, houseVer: () => houseVer + ":" + sceneOf(rank) + ":" + (state.deco | 0) + ":" + parkedIds().join(","), others: othersNow, report, enterHome: () => setZone("home", "house"), spawn: spawnAt,
+        note, catchFish, fishCount: () => basket.length, fishValue, sellFish, openFish, award,
         fruity: { uid: user.uid, info: fruityInfo, start: fruityStart, watchAd: fruityWatchAd, reward: fruityReward, ask },
         npc: { daily, goTask, openMenu: t => openMenu(t), goPlace: k => go(k) },
         cinema: cinemaApi,
         music: musicApi,
         pickle: createPickle({ db, uid: user.uid, name: (user.displayName || "學員").slice(0, 12), note, reward: pickleReward })
-});
+      });
       spawnAt = "";
     } else {
       stopPresence();
@@ -531,7 +541,7 @@ function paintFish() {
 const PUSH_GAP = 1500, SEEN_MS = 35000;
 let zone = "town", spawnAt = "", houseVer = 0, joinedAt = 0, presUnsub = null, presReady = Promise.resolve(), meRep = null, lastPush = 0, pushT = null;
 const resMap = new Map(), onMap = new Map();
-const lookKey = e => [e.breed, e.skin, e.hair, e.outfit, e.accessory , e.wings ].join("|");
+const lookKey = e => [e.breed, e.skin, e.hair, e.outfit, e.accessory, e.wings].join("|");
 function selfHouse() {
   if (!user) return; const old = resMap.get(user.uid);
   resMap.set(user.uid, { uid: user.uid, name: user.displayName || "我", tier: sceneOf(rank), deco: state?.deco | 0, cars: parkedIds(), joined: old?.joined || joinedAt || (joinedAt = Date.now()) });
@@ -573,7 +583,7 @@ async function pushPresence() {
   try {
     await setDoc(doc(db, "presence", user.uid), {
       name: (user.displayName || "住戶").slice(0, 40), tier: sceneOf(rank), deco: state.deco | 0, cars: parkedIds(), cs: s.cs && typeof s.cs === "object" ? s.cs : {},
-      look: { breed: e.breed || "", skin: e.skin || "", hair: e.hair || "", outfit: e.outfit || "", accessory: e.accessory || "" , wings: e.wings || "" },
+      look: { breed: e.breed || "", skin: e.skin || "", hair: e.hair || "", outfit: e.outfit || "", accessory: e.accessory || "", wings: e.wings || "" },
       x: r1(s.x), y: r1(s.y), tx: r1(s.tx), ty: r1(s.ty), yaw: r1(s.yaw || 0), mode: s.mode, seat: s.seat | 0, t: Date.now(), joined: joinedAt || Date.now()
     });
   } catch (err) { console.warn("位置同步失敗（Firestore Rules 可能尚未更新）", err.code || err.message); }
@@ -594,7 +604,7 @@ function setZone(z, spawn) {
 }
 function go(k) {
   if (k === "town") { zone === "town" ? world.goto("house") : setZone("town"); }
-  else if (k === "meeting" || k === "lake" || k === "car" || k === "court" || k === "fruity" || k === "npc" || k === "cinema" || k === "snake" ) {  zone === "town" ? world.goto(k) : setZone("town", k); }
+  else if (k === "meeting" || k === "lake" || k === "car" || k === "court" || k === "fruity" || k === "npc" || k === "cinema" || k === "snake") { zone === "town" ? world.goto(k) : setZone("town", k); }
   else { zone === "home" ? world.goto(k) : setZone("home", k); }
 }
 
@@ -606,10 +616,10 @@ export function render() {
 }
 function paintPanel() {
   const root = $("gPanel"); if (!root || !state) return;
-  const tabs = [["daily", "每日任務"], ["style", "造型商店"], ["deco", "房子裝潢"], ["car", "車庫"], ["reward", "獎勵兌換"], ["fish", "魚簍"], ["task", "任務與獎銜"] , ["follow", "跟進任務"]];
+  const tabs = [["daily", "每日任務"], ["style", "造型商店"], ["deco", "房子裝潢"], ["car", "車庫"], ["reward", "獎勵兌換"], ["fish", "魚簍"], ["task", "任務與獎銜"], ["follow", "跟進任務"]];
   root.innerHTML = `<div class="g-tabs">${tabs.map(([k, n]) => `<button class="g-tab${tab === k ? " active" : ""}" data-gtab="${k}">${n}</button>`).join("")}</div><div id="gBody"></div>`;
   root.querySelectorAll("[data-gtab]").forEach(b => b.onclick = () => { tab = b.dataset.gtab; paintPanel(); });
-  if (tab === "daily") paintDaily(); else if (tab === "style") paintStyle(); else if (tab === "deco") paintDeco(); else if (tab === "car") paintCars(); else if (tab === "reward") paintRewards(); else if (tab === "fish") paintFish(); else paintTasks();else if (tab === "follow") paintFollow();
+  if (tab === "daily") paintDaily(); else if (tab === "style") paintStyle(); else if (tab === "deco") paintDeco(); else if (tab === "car") paintCars(); else if (tab === "reward") paintRewards(); else if (tab === "fish") paintFish(); else if (tab === "follow") paintFollow(); else paintTasks();
 }
 /* ═════════ 房子外觀裝潢：看廣告＝學習指定分類內一個「沒學過、沒用過」的檔案 ═════════ */
 async function loadAds() {
@@ -705,11 +715,11 @@ function fruityReward(score, won) {
 }
 
 function paintStyle() {
-  const slots = [["breed", "品種"], ["skin", "毛色"], ["hair", "髮型"], ["outfit", "服裝"], ["accessory", "配飾"],["wings", "翅膀"]];
+  const slots = [["breed", "品種"], ["skin", "毛色"], ["hair", "髮型"], ["outfit", "服裝"], ["accessory", "配飾"], ["wings", "翅膀"]];
   const list = ITEMS.filter(i => i.slot === slotTab).sort((a, b) => (a.minRank || 0) - (b.minRank || 0) || a.price - b.price);
   $("gBody").innerHTML = `<div class="g-slots">${slots.map(([k, n]) => `<button class="g-slot${slotTab === k ? " active" : ""}" data-slot="${k}">${n}</button>`).join("")}</div><div class="g-grid">${list.map(it => {
     const own = state.owned.includes(it.id), on = state.equipped[it.slot] === it.id, locked = !own && (it.quest || it.minRank > rank);
-    const sub = it.quest && !own ? "完成跟進任務解鎖" : on ? ... on ? "穿戴中" : own ? "已擁有" : locked ? "需「" + RANKS[it.minRank] + "」" : it.price + " coin";
+    const sub = it.quest && !own ? "完成跟進任務解鎖" : on ? "穿戴中" : own ? "已擁有" : locked ? "需「" + RANKS[it.minRank] + "」" : it.price + " coin";
     return `<button class="g-item${on ? " on" : ""}${locked ? " locked" : ""}" data-item="${it.id}"><canvas data-prev="${it.id}" width="120" height="132"></canvas><b>${esc(it.name)}</b><small>${esc(sub)}</small></button>`;
   }).join("")}</div>`;
   $("gBody").querySelectorAll("[data-slot]").forEach(b => b.onclick = () => { slotTab = b.dataset.slot; paintStyle(); });

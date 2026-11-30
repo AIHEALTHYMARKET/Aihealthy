@@ -605,10 +605,10 @@ export function render() {
 }
 function paintPanel() {
   const root = $("gPanel"); if (!root || !state) return;
-  const tabs = [["daily", "每日任務"], ["style", "造型商店"], ["deco", "房子裝潢"], ["car", "車庫"], ["reward", "獎勵兌換"], ["fish", "魚簍"], ["task", "任務與獎銜"]];
+  const tabs = [["daily", "每日任務"], ["style", "造型商店"], ["deco", "房子裝潢"], ["car", "車庫"], ["reward", "獎勵兌換"], ["fish", "魚簍"], ["task", "任務與獎銜"] , ["follow", "跟進任務"]];
   root.innerHTML = `<div class="g-tabs">${tabs.map(([k, n]) => `<button class="g-tab${tab === k ? " active" : ""}" data-gtab="${k}">${n}</button>`).join("")}</div><div id="gBody"></div>`;
   root.querySelectorAll("[data-gtab]").forEach(b => b.onclick = () => { tab = b.dataset.gtab; paintPanel(); });
-  if (tab === "daily") paintDaily(); else if (tab === "style") paintStyle(); else if (tab === "deco") paintDeco(); else if (tab === "car") paintCars(); else if (tab === "reward") paintRewards(); else if (tab === "fish") paintFish(); else paintTasks();
+  if (tab === "daily") paintDaily(); else if (tab === "style") paintStyle(); else if (tab === "deco") paintDeco(); else if (tab === "car") paintCars(); else if (tab === "reward") paintRewards(); else if (tab === "fish") paintFish(); else paintTasks();else if (tab === "follow") paintFollow();
 }
 /* ═════════ 房子外觀裝潢：看廣告＝學習指定分類內一個「沒學過、沒用過」的檔案 ═════════ */
 async function loadAds() {

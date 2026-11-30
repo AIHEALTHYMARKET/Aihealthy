@@ -1016,7 +1016,8 @@ export function createTown(o) {
   if (o.db) {
     meeting = createMeeting({ db: o.db, uid: o.uid, name: o.myName, admin: !!o.admin, uiRoot: root, note: m => o.note(m) });
     const [scx, scz] = W(541, 40);
-    meeting.attach(scene, { x: scx, y: 23.2, z: scz + 1.7, w: 45.5 });
+    meeting.attach(scene, { x: scx, y: 23.2, z: scz + 1.7, w: 45.5 }, { x: PLAZA.x, y: 44.5, z: PLAZA.y - 48.2, w: 140 });
+
   }
 
   myEl = mkLabel(o.myName || "我", "who me");

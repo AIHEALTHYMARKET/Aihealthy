@@ -469,7 +469,7 @@ function paintFish() {
 const PUSH_GAP = 1500, SEEN_MS = 35000;
 let zone = "town", spawnAt = "", houseVer = 0, joinedAt = 0, presUnsub = null, presReady = Promise.resolve(), meRep = null, lastPush = 0, pushT = null;
 const resMap = new Map(), onMap = new Map();
-const lookKey = e => [e.breed, e.skin, e.hair, e.outfit, e.accessory].join("|");
+const lookKey = e => [e.breed, e.skin, e.hair, e.outfit, e.accessory , e.wings ].join("|");
 function selfHouse() {
   if (!user) return; const old = resMap.get(user.uid);
   resMap.set(user.uid, { uid: user.uid, name: user.displayName || "我", tier: sceneOf(rank), deco: state?.deco | 0, cars: parkedIds(), joined: old?.joined || joinedAt || (joinedAt = Date.now()) });
@@ -511,7 +511,7 @@ async function pushPresence() {
   try {
     await setDoc(doc(db, "presence", user.uid), {
       name: (user.displayName || "住戶").slice(0, 40), tier: sceneOf(rank), deco: state.deco | 0, cars: parkedIds(), cs: s.cs && typeof s.cs === "object" ? s.cs : {},
-      look: { breed: e.breed || "", skin: e.skin || "", hair: e.hair || "", outfit: e.outfit || "", accessory: e.accessory || "" },
+      look: { breed: e.breed || "", skin: e.skin || "", hair: e.hair || "", outfit: e.outfit || "", accessory: e.accessory || "" , wings: e.wings || "" },
       x: r1(s.x), y: r1(s.y), tx: r1(s.tx), ty: r1(s.ty), yaw: r1(s.yaw || 0), mode: s.mode, seat: s.seat | 0, t: Date.now(), joined: joinedAt || Date.now()
     });
   } catch (err) { console.warn("位置同步失敗（Firestore Rules 可能尚未更新）", err.code || err.message); }

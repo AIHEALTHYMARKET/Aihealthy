@@ -926,7 +926,7 @@ export function createTown(o) {
       const D = ((drv ? 270 : 210) + 100 * fbl) / Z, cp = Math.cos(pit), sp = Math.sin(pit);
       cam.position.set(cx0 + Math.sin(ang) * cp * D, 10 + ev + sp * D, cz0 + Math.cos(ang) * cp * D); cam.lookAt(cx0 - Math.sin(ang) * 14, 6 + ev, cz0 - Math.cos(ang) * 14); cam.updateMatrixWorld();
     }
-    const sx0 = inVenue ? PLAZA.x : pos.x, sz0 = inVenue ? PLAZA.y : pos.y; sun.position.set(sx0 + 120, 240, sz0 + 90); sun.target.position.set(sx0, 0, sz0); sun.target.updateMatrixWorld();
+    const sx0 = inVenue ? curV.cx : pos.x, sz0 = inVenue ? curV.cz : pos.y; sun.position.set(sx0 + 120, 240, sz0 + 90); sun.target.position.set(sx0, 0, sz0); sun.target.updateMatrixWorld();
 
     // 箭頭與名牌
     const bn = Math.sin(t / 250) * 1.6;

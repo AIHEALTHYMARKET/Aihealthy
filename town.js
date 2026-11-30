@@ -867,8 +867,10 @@ export function createTown(o) {
     if (n !== near) { near = n; prompt(); }
     // 座位被別人坐走／空出來時，更新提示（會議室 8 個＋電影院 20 個；只掃一次在線名單）
     { const sit = new Set(); for (const p of o.others()) if (p.mode === "sit") sit.add(p.seat); const occ = seats.concat(cinema ? cinema.seats : []).map(s => sit.has(s.seat) ? 1 : 0).join(""); if (occ !== lastOcc) { lastOcc = occ; prompt(); } }
-    const inPav = Math.abs(pos.x - PLAZA.x) < 85 * PK + 12 && Math.abs(pos.y - PLAZA.y) < 58 * PK + 12;    { const dx = Math.abs(pos.x - PLAZA.x), dz = Math.abs(pos.y - PLAZA.y), want = drv ? false : venueTarget ? !(dx > 68 || dz > 47) : (dx < 62 && dz < 42);
-      if (want !== venueTarget) { venueTarget = want; clearTimeout(venueT); if (o.fadeEl) o.fadeEl.classList.add("on"); venueT = setTimeout(() => { applyVenue(venueTarget); if (o.fadeEl) o.fadeEl.classList.remove("on"); }, 240); } }
+    const inPav = Math.abs(pos.x - PLAZA.x) < 85 * PK + 12 && Math.abs(pos.y - PLAZA.y) < 58 * PK + 12;        { let want = null;
+      if (!drv) { if (curV && vIn(curV, pos.x, pos.y, true)) want = curV; else for (const V of getVL()) if (vIn(V, pos.x, pos.y, false)) { want = V; break; } }
+      if (want !== tgtV) { tgtV = want; clearTimeout(venueT); if (o.fadeEl) o.fadeEl.classList.add("on"); venueT = setTimeout(() => { applyVenue(tgtV); if (o.fadeEl) o.fadeEl.classList.remove("on"); }, 240); } }
+
 
     if (frameN % 8 === 0) { const an = areaOf(inPav); if (an !== areaName) { areaName = an; o.whereEl.textContent = "📍 " + an; } }
     // 場館音樂：依所在場館播放；坐在電影院座位上看電影（第一人稱）時自動暫停

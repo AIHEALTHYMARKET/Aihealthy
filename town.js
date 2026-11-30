@@ -999,7 +999,7 @@ export function createTown(o) {
   music = createMusic({ api: o.music, btn: root.querySelector("#gMusic") });
   /* 公共會議室視訊：畫面合成後貼在投影幕前面（有人開會時才顯示，沒人時仍是原本的投影幕） */
   if (o.db) {
-    meeting = createMeeting({ db: o.db, uid: o.uid, name: o.myName, uiRoot: root, note: m => o.note(m) });
+    meeting = createMeeting({ db: o.db, uid: o.uid, name: o.myName, admin: !!o.admin, uiRoot: root, note: m => o.note(m) });
     const [scx, scz] = W(541, 40);
     meeting.attach(scene, { x: scx, y: 23.2, z: scz + 1.7, w: 45.5 });
   }

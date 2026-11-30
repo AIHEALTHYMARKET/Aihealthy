@@ -11,7 +11,8 @@
    ・社區任務官 NPC「小喵」：中央廣場南側（npc.js）。頭上對話泡泡一句一句提醒每日任務（學習任務＋賺 coin 擴建家園），可直接前往指定任務頁。
    ・皇家電影院：廣場正東方、離廣場約 600（cinema.js）。宮殿外觀、20 個座位；場次由管理員在後台設定，時間到自動播放；
      坐下後切成第一人稱視角（看得到銀幕、牆面與前排椅背）。需要 game.js 提供 o.cinema = { shows(), now(), reload() }，沒有提供時不會建立電影院。
-   ・【新】場館音樂（music.js）：依所在場館播放管理員設定的音樂並自動循環（沒設定就沿用全區預設）；需要 game.js 提供
+   ・【新】貪吃蛇競技場（snake.js）：住宅區最東邊的蛇形建築。走到蛇嘴前按「開始遊戲」，10 隻蛇混戰、最後一隻獲勝得 coin（用 o.award 發放）。
+   ・場館音樂（music.js）：依所在場館播放管理員設定的音樂並自動循環（沒設定就沿用全區預設）；需要 game.js 提供
      o.music = { tracks(), reload() }，沒有提供時不啟用；左下角 🔊（#gMusic）可開關。
    ・靠近的住戶才會建立 3D 模型，走遠會釋放，住戶多也不卡。 */
 import * as THREE from "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js";
@@ -21,6 +22,7 @@ import { createCourt, COURT } from "./court.js";
 import { createFruity, HALL } from "./fruity.js";
 import { createNpc, NPC_STAND } from "./npc.js";
 import { createCinema, cinemaElev, CIN, CIN_STAND } from "./cinema.js";
+import { createSnake, SNK, SNK_STAND } from "./snake.js";
 import { createWeatherFx } from "./weather.js";
 import { createLamps } from "./lamps.js";
 import { createMusic } from "./music.js";
@@ -30,7 +32,7 @@ import { createMeeting } from "./meeting.js";
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const r1 = v => Math.round(v * 10) / 10;
 /* 版面參數 */
-const TW = 2200;                       // 地圖寬（場所拉開後加寬）
+const TW = 3000;                       // 地圖寬（場所拉開後加寬；貪吃蛇競技場在最東邊，所以比原本的 2200 更寬）
 const K = 0.45;                        // 每戶庭院相對於「自己的家」的縮放
 const Y0 = 140, Y1 = 760;              // 自己的家地圖中，庭院的北緣／南緣（南緣＝靠街道）
 const ZMAX = (Y1 - Y0) * K;            // 庭院深度
@@ -191,6 +193,8 @@ export function createTown(o) {
   let npc = null, npcG = null; const npcReg = { solids: [], proxies: [], markers: [], labels: [] };
   // 皇家電影院（cinema.js，同樣只建立一次；o.cinema 由 game.js 提供，沒有就不建立）
   let cinema = null, cinG = null; const cinReg = { solids: [], proxies: [], markers: [], labels: [] };
+  // 貪吃蛇競技場（snake.js，同樣只建立一次；遊戲全在本機模擬，coin 用 o.award 發放）
+  let snake = null, snkG = null; const snkReg = { solids: [], proxies: [], markers: [], labels: [] };
   // 場館音樂（music.js，只建立一次；o.music 由 game.js 提供，沒有就不啟用）
   let music = null;
   let meeting = null;   // 公共會議室視訊（meeting.js）
@@ -213,7 +217,7 @@ export function createTown(o) {
   const pinV = (x, z) => !curV || (Math.abs(x - curV.cx) < curV.hw + 8 && Math.abs(z - curV.cz) < curV.hd + 8);
   function hideOutdoors() {
     hid.forEach(m => { m.visible = true; }); hid = [];
-    const gs = [courtG, fruG, npcG, cinG];
+    const gs = [courtG, fruG, npcG, cinG, snkG];
     if (!curV) { gs.forEach(g => { if (g) g.visible = true; }); if (pavWalls) pavWalls.visible = false; if (pavScr) pavScr.visible = true; return; }
     if (worldG) worldG.children.forEach(ch => { if (ch.visible && ch !== curV.keep && !ch.userData.keep) { ch.visible = false; hid.push(ch); } });
     gs.forEach(g => { if (g) g.visible = g === curV.group; });
@@ -452,13 +456,14 @@ export function createTown(o) {
     discAt(PLAZA.x, PLAZA.y, RING_IN, 0.05, "#cfc8b8");
     annulus(RING_IN, RING_OUT + 12, 0.06, "#d8d2c4"); annulus(RING_IN + 6, RING_OUT, 0.1, "#8e949e");
     discAt(end.x, end.y, 76, 0.06, "#d8d2c4"); discAt(end.x, end.y, 64, 0.1, "#8e949e"); discAt(end.x, end.y, 24, 0.14, "#78c45f");
-    // 場所之間的小徑：廣場 → 電影院／匹克球場（東邊，共用一段幹道），廣場 → 水果遊戲庭（西北繞過魚販再往南）
-    const D45 = (RING_OUT + 3) * Math.SQRT1_2, TRAIL_X = PLAZA.x + 370, FRU_Z = HALL.cz + HALL.d / 2 + 30;
+    // 場所之間的小徑：廣場 → 電影院／匹克球場（東邊，共用一段幹道），廣場 → 水果遊戲庭（西北繞過魚販再往南），球場 → 貪吃蛇競技場（從球場南側繞過去）
+    const D45 = (RING_OUT + 3) * Math.SQRT1_2, TRAIL_X = PLAZA.x + 370, FRU_Z = HALL.cz + HALL.d / 2 + 30, SNK_Z = COURT.cz + 110;
     const trails = [
       [[PLAZA.x + RING_OUT + 3, PLAZA.y], [TRAIL_X, PLAZA.y]],
       [[TRAIL_X, PLAZA.y], [TRAIL_X, CIN_STAND.y + 4], [CIN.cx, CIN_STAND.y + 4]],
       [[TRAIL_X, PLAZA.y], [TRAIL_X, COURT.cz], [COURT.cx - COURT.L / 2 - 14, COURT.cz]],
-      [[PLAZA.x - D45, PLAZA.y - D45], [PLAZA.x - D45 - 30, PLAZA.y - D45 - 30], [LAKE.x + 264, PLAZA.y - D45 - 30], [LAKE.x + 264, FRU_Z], [HALL.cx, FRU_Z]]
+      [[PLAZA.x - D45, PLAZA.y - D45], [PLAZA.x - D45 - 30, PLAZA.y - D45 - 30], [LAKE.x + 264, PLAZA.y - D45 - 30], [LAKE.x + 264, FRU_Z], [HALL.cx, FRU_Z]],
+      [[TRAIL_X, COURT.cz], [TRAIL_X, SNK_Z], [SNK_STAND.x, SNK_Z], [SNK_STAND.x, SNK_STAND.y]]
     ];
     const TW_ = 24, trailLamps = [];
     trails.forEach(pts => {
@@ -493,7 +498,7 @@ export function createTown(o) {
       [[CIN.cx - 116, 168], [CIN.cx + 132, 150], [COURT.cx - 80, COURT.cz + 67], [COURT.cx + 80, COURT.cz + 67], [HALL.cx - 75, HALL.cz + 57], [HALL.cx + 75, HALL.cz + 57], [HALL.cx, HALL.cz - 45], [590, 170], [590, 330], [290, 170], [290, 330], [440, 120], [440, 380]].forEach(([x, z]) => lp.push({ x, z }));
       lamps.setPoints(lp);
       lamps.setRoad(road.map(p => ({ x: p.x, z: p.y })));
-      lamps.setSpots([{ x: PLAZA.x, z: PLAZA.y, r: 250 }, { x: COURT.cx, z: COURT.cz, r: 170 }, { x: CIN.cx, z: CIN.cz + 40, r: 190 }, { x: HALL.cx, z: HALL.cz + 20, r: 150 }, { x: NPC_STAND.x, z: 312, r: 110 }, { x: 436, z: 250, r: 210 }]);
+      lamps.setSpots([{ x: PLAZA.x, z: PLAZA.y, r: 250 }, { x: COURT.cx, z: COURT.cz, r: 170 }, { x: CIN.cx, z: CIN.cz + 40, r: 190 }, { x: HALL.cx, z: HALL.cz + 20, r: 150 }, { x: NPC_STAND.x, z: 312, r: 110 }, { x: 436, z: 250, r: 210 }, { x: SNK.cx, z: SNK.cz, r: 220 }]);
     }
 
     /* 廣場：公共會議室與周圍的樹（k===0 是東邊那棵，會擋住去球場的路，所以跳過） */
@@ -549,6 +554,13 @@ export function createTown(o) {
       cinReg.markers.forEach(a => addMarker(...a));
       cinReg.labels.forEach(([t, x, y, z]) => houseLabels.push({ el: mkLabel(t, "obj"), x, y, z }));
     }
+    /* 貪吃蛇競技場：同上 */
+    if (snake) {
+      snkReg.solids.forEach(r => solids.push(r));
+      snkReg.proxies.forEach(a => proxy(...a));
+      snkReg.markers.forEach(a => addMarker(...a));
+      snkReg.labels.forEach(([t, x, y, z]) => houseLabels.push({ el: mkLabel(t, "obj"), x, y, z }));
+    }
 
     /* 住戶的庭院位置（沿著曲線街道，兩側交錯），以及停在路邊的車 */
     H.forEach((h, i) => {
@@ -592,7 +604,7 @@ export function createTown(o) {
     if (drv) { const nc = mineCars.find(cc => cc.idx === drv.c.idx && cc.id === drv.c.id); if (nc) drv.c = nc; else drv = null; }
     if (myAway) { const nc = mineCars.find(cc => cc.idx === myAway.c.idx && cc.id === myAway.c.id); if (nc) myAway.c = nc; else myAway = null; }
     solids.forEach(markAA);
-    inter = [doorOb, ...seats, screenOb, ...fishSpots, stallOb, ...mineCars.map(cc => cc.ob), court && court.ob, fruity && fruity.ob, npc && npc.ob, cinema && cinema.ob, ...(cinema ? cinema.seats : [])].filter(Boolean);
+    inter = [doorOb, ...seats, screenOb, ...fishSpots, stallOb, ...mineCars.map(cc => cc.ob), court && court.ob, fruity && fruity.ob, npc && npc.ob, cinema && cinema.ob, ...(cinema ? cinema.seats : []), snake && snake.ob].filter(Boolean);
     if (!doorOb) doorOb = { home: 1, sx: PLAZA.x, sy: PLAZA.y + 70, fx: PLAZA.x, fz: PLAZA.y + 70 };
     if (!drv && blocked(pos.x, pos.y)) pos = { x: doorOb.sx, y: doorOb.sy };
     path = []; near = null; prompt();
@@ -601,7 +613,7 @@ export function createTown(o) {
   }
   const picks = () => lotPick.concat(lots.filter(l => l.built && l.proxy).map(l => l.proxy));
 
-  /* ───────── 互動：回家、開會、開車、釣魚、賣魚、打匹克球、玩水果遊戲、看電影 ───────── */
+  /* ───────── 互動：回家、開會、開車、釣魚、賣魚、打匹克球、玩水果遊戲、看電影、玩貪吃蛇 ───────── */
   const screenCat = () => { const cs = o.cats(); return cs.find(x => x.spot === "screen") || cs.find(x => x.type === "mp3") || cs[0] || null; };
   const taken = n => o.others().some(p => p.mode === "sit" && p.seat === n);
   const stand = () => { sitting = null; pendingSit = null; report(); prompt(); };
@@ -620,6 +632,7 @@ export function createTown(o) {
     if (b.court) return court ? court.info(b) : null;
     if (b.fruity) return fruity ? fruity.info(b) : null;
     if (b.npc) return npc ? npc.info(b) : null;
+    if (b.snk) return snake ? snake.info(b) : null;
     if (b.cin) {
       if (!cinema) return null;
       if (!b.seat) return cinema.info(b);                                   // 大門：場次表／走進電影院
@@ -822,6 +835,7 @@ export function createTown(o) {
     }
   }
   function areaOf(inPav) {
+    if (Math.abs(pos.x - SNK.cx) < SNK.w / 2 + 40 && Math.abs(pos.y - SNK.cz) < SNK.d / 2 + 40) return "貪吃蛇競技場";
     if (pos.x > CIN.cx - CIN.w / 2 - 4 && pos.x < CIN.cx + CIN.w / 2 + 4 && pos.y > CIN.cz - CIN.d / 2 && pos.y < CIN.cz + CIN.d / 2 + 18) return "皇家電影院";
     if (Math.abs(pos.x - HALL.cx) < HALL.w / 2 + 2 && Math.abs(pos.y - HALL.cz - 1) < HALL.d / 2 + 3) return "水果遊戲庭";
     if (Math.abs(pos.x - COURT.cx) < 80 && Math.abs(pos.y - COURT.cz) < 50) return "匹克球場";
@@ -903,6 +917,7 @@ export function createTown(o) {
     if (fruity) fruity.update(t, Date.now());
     if (npc) npc.update(t, Date.now());
     if (cinema) cinema.update(t, Date.now());
+    if (snake) snake.update(t);
     if (meeting) meeting.update(t, Date.now(), Math.hypot(pos.x - PLAZA.x, pos.y - PLAZA.y));
     if (myRig) myRig.root.visible = !(cinema && cinema.fp());      // 第一人稱看電影時，不畫自己的貓咪（免得擋住鏡頭）
     if (Math.hypot(pos.x - PLAZA.x, pos.y - PLAZA.y) < 600) anims.forEach(f => f(t));
@@ -953,6 +968,7 @@ export function createTown(o) {
     if (name === "court") return { x: COURT.cx - 120, y: COURT.cz + 3 };
     if (name === "fruity") return { x: HALL.cx, y: HALL.cz + HALL.d / 2 + 30 };
     if (name === "cinema") return { x: CIN_STAND.x - 40, y: CIN_STAND.y + 4 };
+    if (name === "snake") return { x: SNK_STAND.x - 30, y: SNK_STAND.y };
     if (name === "npc") return { x: NPC_STAND.x, y: NPC_STAND.y };
     const cc = myCar(); return cc ? { x: cc.home.x, y: cc.home.z } : { x: PLAZA.x, y: PLAZA.y + 70 };
   };
@@ -1010,6 +1026,17 @@ export function createTown(o) {
     cinReg.solids = cinReg.solids.map(r => (r[1] === zf + 5 && r[3] === zf + 13) ? [(r[0] + r[2]) / 2 - 1.5, zf + 7.5, (r[0] + r[2]) / 2 + 1.5, zf + 10.5] : r);
   }
 
+  /* 建立貪吃蛇競技場（只建立一次）。遊戲全在本機模擬，不連線；獲勝的 coin 透過 o.award 發放（每天上限 300 存在本機）。 */
+  snkG = new THREE.Group(); scene.add(snkG);
+  snake = createSnake({
+    root: snkG, solids: snkReg.solids, uiRoot: root, uid: o.uid,
+    proxy: (...a) => snkReg.proxies.push(a),
+    addMarker: (...a) => snkReg.markers.push(a),
+    label: (...a) => snkReg.labels.push(a),
+    getPos: () => pos, note: m => o.note(m),
+    award: (n, why) => o.award(n, why)
+  });
+
   /* 建立場館音樂（只建立一次；沒有 o.music 時 createMusic 回傳 null，整個功能不啟用）。左下角 #gMusic 是開關按鈕。 */
   music = createMusic({ api: o.music, btn: root.querySelector("#gMusic") });
   /* 公共會議室視訊：畫面合成後貼在投影幕前面（有人開會時才顯示，沒人時仍是原本的投影幕） */
@@ -1029,6 +1056,7 @@ export function createTown(o) {
     else if (o.spawn === "court") sp = { x: COURT.cx - 110, y: COURT.cz + 3 };
     else if (o.spawn === "fruity") sp = { x: HALL.cx, y: HALL.cz + HALL.d / 2 + 30 };
     else if (o.spawn === "cinema") sp = { x: CIN_STAND.x, y: CIN_STAND.y };
+    else if (o.spawn === "snake") sp = { x: SNK_STAND.x, y: SNK_STAND.y };
     else if (o.spawn === "npc") sp = { x: NPC_STAND.x, y: NPC_STAND.y };
     else if (o.spawn === "car" && myCar()) sp = standNear(myCar());
     else sp = { x: doorOb.sx, y: doorOb.sy };
@@ -1045,6 +1073,7 @@ export function createTown(o) {
       if (fruity) { fruity.destroy(); fruity = null; } if (fruG) scene.remove(fruG);
       if (npc) { npc.destroy(); npc = null; } if (npcG) scene.remove(npcG);
       if (cinema) { cinema.destroy(); cinema = null; } if (cinG) scene.remove(cinG);
+      if (snake) { snake.destroy(); snake = null; } if (snkG) scene.remove(snkG);
       if (music) { music.destroy(); music = null; }
       if (meeting) { meeting.destroy(); meeting = null; }clearTimeout(venueT);
        peers.forEach(e => { if (e.rig) { scene.remove(e.rig.root); free3(e.rig.root); } removeCar(e); if (e.rod) { scene.remove(e.rod); freeRod(e.rod); } e.el.remove(); }); peers.clear();
@@ -1062,6 +1091,7 @@ export function createTown(o) {
       else if (name === "court") walkTo(COURT.cx - 92, COURT.cz + 3);
       else if (name === "fruity") walkTo(HALL.cx, HALL.cz + HALL.d / 2 + 30);
       else if (name === "cinema") walkTo(CIN_STAND.x, CIN_STAND.y);
+      else if (name === "snake") walkTo(SNK_STAND.x, SNK_STAND.y);
       else if (name === "npc") walkTo(NPC_STAND.x, NPC_STAND.y);
       else if (name === "car" && myCar()) { const p = standNear(myCar()); walkTo(p.x, p.y); }
       else walkTo(doorOb.sx, doorOb.sy);

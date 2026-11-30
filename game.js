@@ -643,11 +643,11 @@ function fruityReward(score, won) {
 }
 
 function paintStyle() {
-  const slots = [["breed", "品種"], ["skin", "毛色"], ["hair", "髮型"], ["outfit", "服裝"], ["accessory", "配飾"]];
+  const slots = [["breed", "品種"], ["skin", "毛色"], ["hair", "髮型"], ["outfit", "服裝"], ["accessory", "配飾"],["wings", "翅膀"]];
   const list = ITEMS.filter(i => i.slot === slotTab).sort((a, b) => (a.minRank || 0) - (b.minRank || 0) || a.price - b.price);
   $("gBody").innerHTML = `<div class="g-slots">${slots.map(([k, n]) => `<button class="g-slot${slotTab === k ? " active" : ""}" data-slot="${k}">${n}</button>`).join("")}</div><div class="g-grid">${list.map(it => {
-    const own = state.owned.includes(it.id), on = state.equipped[it.slot] === it.id, locked = !own && it.minRank > rank;
-    const sub = on ? "穿戴中" : own ? "已擁有" : locked ? "需「" + RANKS[it.minRank] + "」" : it.price + " coin";
+    const own = state.owned.includes(it.id), on = state.equipped[it.slot] === it.id, locked = !own && (it.quest || it.minRank > rank);
+    const sub = it.quest && !own ? "完成跟進任務解鎖" : on ? ... on ? "穿戴中" : own ? "已擁有" : locked ? "需「" + RANKS[it.minRank] + "」" : it.price + " coin";
     return `<button class="g-item${on ? " on" : ""}${locked ? " locked" : ""}" data-item="${it.id}"><canvas data-prev="${it.id}" width="120" height="132"></canvas><b>${esc(it.name)}</b><small>${esc(sub)}</small></button>`;
   }).join("")}</div>`;
   $("gBody").querySelectorAll("[data-slot]").forEach(b => b.onclick = () => { slotTab = b.dataset.slot; paintStyle(); });

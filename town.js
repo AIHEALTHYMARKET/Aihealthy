@@ -106,12 +106,13 @@ function pavilionGroup(T, anims) {
   for (const xx of [x0, x1]) b.box("#f6d365", 1.8, 1.8, z1 - z0, xx, eh - 1, 0);
   const mat = MAT.clone(); mat.transparent = true; mat.side = THREE.DoubleSide;
   const rm = b.mesh(mat, false); rm.castShadow = false; g.add(rm);
-    const walls = new THREE.Group(), wl = [], wm = new THREE.MeshLambertMaterial({ color: "#eadbb0" }), wg0 = new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0);
+      const walls = new THREE.Group(), wl = [], wm = new THREE.MeshLambertMaterial({ color: "#eadbb0" }), wg0 = new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0);
   [[0, -62.5, 184, 3, 0, -1], [0, 62.5, 184, 3, 0, 1], [-89.5, 0, 3, 124, -1, 0], [89.5, 0, 3, 124, 1, 0]].forEach(([x, z, w, d, nx, nz]) => {
-    const m = new THREE.Mesh(wg0, wm); m.scale.set(w, 46, d); m.position.set(x, 3, z); m.receiveShadow = true; walls.add(m); wl.push({ mesh: m, nx, nz, h: 46 });
+    const m = new THREE.Mesh(wg0, wm); m.scale.set(w, 110, d); m.position.set(x, 3, z); m.receiveShadow = true; walls.add(m); wl.push({ mesh: m, nx, nz, h: 110 });
   });
   walls.userData.list = wl; walls.visible = false; g.add(walls);
-  return { g, mat, walls };
+  return { g, mat, walls, scr: scrM };
+
 }
 
 /* 釣竿（竿、釣線、浮標）：update(貓咪座標、面向、浮標座標、時間、是否咬餌) */

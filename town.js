@@ -95,7 +95,8 @@ function pavilionGroup(T, anims) {
   const put = (id, x, y, ry = 0) => { const m = MODEL[id].mk(T, {}), [a, b] = L(x, y); m.position.set(a, 3, b); m.rotation.y = ry; g.add(m); if (m.userData.upd) anims.push(m.userData.upd); };
   const pb = new Bld(); pb.box("#f6d365", 176, 2, 122, 0, 0, 0); pb.box("#d8d2c4", 170, 3, 116, 0, 0, 0); pb.box("#a3162f", 122, 3.6, 52, 0, 0, 4); g.add(pb.mesh());
   [[466, 34], [616, 34], [466, 132], [541, 132], [616, 132]].forEach(([x, y]) => put("pillar", x, y));
-  put("screen", 541, 40); put("table", 541, 92); put("lantern", 500, 146); put("lantern", 582, 146);
+  put("screen", 541, 40); const scrM = g.children[g.children.length - 1];
+ put("table", 541, 92); put("lantern", 500, 146); put("lantern", 582, 146);
   [505, 529, 553, 577].forEach(x => { put("chair", x, 66); put("chair", x, 104, Math.PI); });
   const x0 = -95, x1 = 95, z0 = -68, z1 = 68, eh = 49, yR = 73, ins = 46, b = new Bld([0, eh - 4, 0]);
   const A = [x0, eh, z0], B = [x1, eh, z0], Cc = [x1, eh, z1], D = [x0, eh, z1], R0 = [x0 + ins, yR, 0], R1 = [x1 - ins, yR, 0];
@@ -162,7 +163,7 @@ export function createTown(o) {
   const markGeo = new THREE.ConeGeometry(2.6, 6, 8).rotateX(Math.PI), markMat = new THREE.MeshBasicMaterial({ color: "#ffd24a" }), markMat2 = new THREE.MeshBasicMaterial({ color: "#cfe3ff" });
   const proxyMat = new THREE.MeshBasicMaterial({ color: "#000" });
   const ray = new THREE.Raycaster(), ndc = new THREE.Vector2(), gPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), hitV = new THREE.Vector3(), v3 = new THREE.Vector3();
-  const T0 = Date.now(), ZMIN = 0.5, ZMAX_Z = 2.6, PMIN = 0.2, PMAX = 1.3, P0 = 0.62;
+  const T0 = Date.now(), ZMIN = 0.5, ZMAX_Z = 6, PMIN = 0.2, PMAX = 1.3, P0 = 0.62;
   // 所有泳池共用同一張水面貼圖；湖用自己的一張（重複次數不同）
   const wtex = (() => {
     const cv = document.createElement("canvas"); cv.width = cv.height = 64; const x = cv.getContext("2d"); x.fillStyle = "#3fb6e0"; x.fillRect(0, 0, 64, 64); x.strokeStyle = "#8fe0ff"; x.lineWidth = 2;

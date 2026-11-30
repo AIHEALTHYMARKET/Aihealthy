@@ -910,13 +910,14 @@ export function createTown(o) {
     wtex.offset.x = (t / 4000) % 1; wtex.offset.y = (t / 6000) % 1; ltex.offset.x = (t / 5200) % 1; ltex.offset.y = (t / 7400) % 1;
     // 相機：坐在電影院座位上＝第一人稱（cinema.camera 接管）；否則是一般的環繞鏡頭（比賽中：開賽時轉到自己身後、拉遠並對準球場中央）
     const fpv = cinema ? cinema.camera(cam) : false;
-        if (!fpv && inVenue) {
-      const Rv = { w: 148, d: 104, h: 40 }, ca = Math.abs(Math.cos(ang)), sa = Math.abs(Math.sin(ang)), cp = Math.cos(pit), sp = Math.sin(pit);
+            if (fpv) cutV = "";
+    if (!fpv && inVenue && !(curV.id === "court" && court && court.camFocus())) {
+      const Rv = curV, ca = Math.abs(Math.cos(ang)), sa = Math.abs(Math.sin(ang)), cp = Math.cos(pit), sp = Math.sin(pit);
       const halfW = Rv.w / 2 * ca + Rv.d / 2 * sa + 8, halfD = Rv.w / 2 * sa + Rv.d / 2 * ca + 8, tanV = Math.tan(cam.fov * Math.PI / 360), tanH = tanV * cam.aspect;
       const halfV = halfD * sp + Rv.h * 0.6 * cp + 6, D = Math.max(halfW / tanH, halfV / tanV) * 1.22 / Z;
-      const fl = clamp((Z - 1.2) / 1.2, 0, 1), tx = PLAZA.x + (pos.x - PLAZA.x) * fl, tz = PLAZA.y + (pos.y - PLAZA.y) * fl;
+      const fl = clamp((Z - 1.2) / 1.2, 0, 1), tx = Rv.cx + (pos.x - Rv.cx) * fl, tz = Rv.cz + (pos.y - Rv.cz) * fl;
       cam.position.set(tx + Math.sin(ang) * cp * D, 6 + sp * D, tz + Math.cos(ang) * cp * D); cam.lookAt(tx, 6, tz); cam.updateMatrixWorld(); venueCut();
-    } else if (!fpv) {
+   } else if (!fpv) {
 
       const fc = court ? court.camFocus() : null; if (fc) lastFc = fc;
       if (fc && !hadFocus) { const tg = court.side() === 1 ? -Math.PI / 2 : Math.PI / 2; angT = tg + Math.PI * 2 * Math.round((angT - tg) / (Math.PI * 2)); pitT = Math.max(pitT, 0.8); }

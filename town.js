@@ -31,6 +31,7 @@ import { createLamps } from "./lamps.js";
 import { createMusic } from "./music.js";
 import { createMeeting } from "./meeting.js";
 import { createHoops } from "./hoops.js";
+import { createChat } from "./chat.js";
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const r1 = v => Math.round(v * 10) / 10;
@@ -206,7 +207,8 @@ export function createTown(o) {
   // 貪吃蛇競技場（snake.js，同樣只建立一次；遊戲全在本機模擬，coin 用 o.award 發放）
   let snake = null, snkG = null; const snkReg = { solids: [], proxies: [], markers: [], labels: [] };
   // 場館音樂（music.js，只建立一次；o.music 由 game.js 提供，沒有就不啟用）
-  let music = null;
+  let music = null, chat = null;
+
   let meeting = null;   // 公共會議室視訊（meeting.js）
   let hoops = null, hoopG = null; const hpReg = { solids: [], proxies: [], markers: [], labels: [] };   // 投籃機（hoops.js）
 
@@ -868,7 +870,7 @@ export function createTown(o) {
   }
 
   function frame(now) {
-    if (!c.offsetParent) { raf = 0; if (music) music.suspend(); return; }
+    if (!c.offsetParent) { raf = 0; if (music) music.suspend(); if (chat) chat.suspend(); return; }
     raf = requestAnimationFrame(frame);
     if (now - last < 22) return;
     const dt = Math.min(0.06, (now - last) / 1000); last = now; const t = Date.now() - T0; frameN++;
@@ -1078,7 +1080,8 @@ export function createTown(o) {
 
   /* 建立場館音樂（只建立一次；沒有 o.music 時 createMusic 回傳 null，整個功能不啟用）。左下角 #gMusic 是開關按鈕。 */
   music = createMusic({ api: o.music, btn: root.querySelector("#gMusic") });
-  /* 公共會議室視訊：小螢幕在會議廳外看、大螢幕（跟會議廳一樣寬）在走進會議廳的室內畫面顯示 */
+  chat = createChat({ db: o.db, uid: o.uid, name: o.myName, uiRoot: root });
+/* 公共會議室視訊：小螢幕在會議廳外看、大螢幕（跟會議廳一樣寬）在走進會議廳的室內畫面顯示 */
   if (o.db) {
     meeting = createMeeting({ db: o.db, uid: o.uid, name: o.myName, admin: !!o.admin, uiRoot: root, note: m => o.note(m) });
     const [scx, scz] = W(541, 40);
@@ -1103,8 +1106,8 @@ export function createTown(o) {
   }
   manageLots(0, 99);
   return {
-    start() { if (!raf) { last = 0; lastBeat = 0; raf = requestAnimationFrame(frame); } if (music) music.resume(); },
-    stop() { cancelAnimationFrame(raf); raf = 0; if (music) music.suspend(); },
+    start() { if (!raf) { last = 0; lastBeat = 0; raf = requestAnimationFrame(frame); } if (music) music.resume(); if (chat) chat.resume(); },
+    stop() { cancelAnimationFrame(raf); raf = 0; if (music) music.suspend(); if (chat) chat.suspend(); },
     beat() { report(); },
     destroy() {
       cancelAnimationFrame(raf); raf = 0; clearTimeout(venueT); ac.abort(); wxFx.destroy(); lamps.destroy();
@@ -1115,6 +1118,7 @@ export function createTown(o) {
       if (snake) { snake.destroy(); snake = null; } if (snkG) scene.remove(snkG);
       if (hoops) { hoops.destroy(); hoops = null; } if (hoopG) scene.remove(hoopG);
       if (music) { music.destroy(); music = null; }
+      if (chat) { chat.destroy(); chat = null; }
       if (meeting) { meeting.destroy(); meeting = null; }
       peers.forEach(e => { if (e.rig) { scene.remove(e.rig.root); free3(e.rig.root); } removeCar(e); if (e.rod) { scene.remove(e.rod); freeRod(e.rod); } e.el.remove(); }); peers.clear();
       fx.forEach(f => { scene.remove(f.m); free3(f.m); }); fx = [];

@@ -44,6 +44,8 @@ const LOT_HALF = 320 * K;              // 庭院半寬
 const PITCH = 390;                     // 兩戶沿街的間距
 const ROAD_HW = 32, EDGE = 44;         // 路面半寬、含人行道半寬
 const S_FIRST = 200;                   // 第一戶離廣場的路程
+const SEG_HOUSES = 4;                                   // 兩個圓環之間的住戶數
+const SEG_LEN = S_FIRST + PITCH + LOT_HALF + 170;       // 每一段街道的長度（圓環到圓環）
 const PLAZA = { x: 1180, y: 210 }, PK = 0.8, PC = { x: 541, y: 82 }, RING_IN = 105, RING_OUT = 165;
 const CAT_S = 0.55, SPEED = 60, CS = 8, R_BODY = 4, BEAT = 10000;
 const SHOW_R = 900, DROP_R = 1300;     // 住戶庭院建立／釋放的距離
@@ -439,7 +441,11 @@ export function createTown(o) {
     houseLabels.forEach(x => x.el.remove()); houseLabels = [];
     worldG = new THREE.Group(); scene.add(worldG); anims = []; lakeAnims = []; markers = []; seats = []; doorOb = null; screenOb = null; stallOb = null; carObjs = []; fishSpots = []; lotPick = [];
     const S0 = o.scenes[0], n = Math.max(1, H.length), kN = Math.ceil(n / 2);
-    const roadLen = S_FIRST + (kN - 1) * PITCH + LOT_HALF + 130;
+    const sOfK = k => Math.floor(k / 2) * SEG_LEN + S_FIRST + (k % 2) * PITCH;   // 第 k 對住戶在街道上的位置
+    const G = Math.ceil(n / SEG_HOUSES), kLast = (kN - 1) % 2;
+    const roadLen = (G - 1) * SEG_LEN + S_FIRST + kLast * PITCH + LOT_HALF + 170;
+    const rbS = []; for (let g = 1; g < G; g++) rbS.push(g * SEG_LEN); rbS.push(roadLen);   // 所有圓環的位置（最後一個＝盡頭）
+    const nearRb = s => rbS.some(r => Math.abs(s - r) < 85);
     road = []; { let x = PLAZA.x, y = PLAZA.y + RING_OUT - 6; for (let s = 0; s <= roadLen; s += 10) { road.push({ x, y, s }); const th = heading(s); x += Math.cos(th) * 10; y += Math.sin(th) * 10; } }
     const end = road[road.length - 1];
     TH = Math.ceil(end.y + 400);
@@ -467,10 +473,10 @@ export function createTown(o) {
     const discAt = (cx, cz, r, y, col, N = 40) => { for (let k = 0; k < N; k++) { const a0 = k / N * Math.PI * 2, a1 = (k + 1) / N * Math.PI * 2; rb.tri(col, [cx, y, cz], [cx + Math.cos(a0) * r, y, cz + Math.sin(a0) * r], [cx + Math.cos(a1) * r, y, cz + Math.sin(a1) * r]); } };
     ribbon(EDGE, 0.06, "#d8d2c4", 0, road.length - 1);
     ribbon(ROAD_HW, 0.1, "#8e949e", 0, road.length - 1);
-    for (let i = 4; i < road.length - 4; i += 4) ribbon(0.8, 0.14, "#f0d9a5", i, i + 1, 2);
+    for (let i = 4; i < road.length - 4; i += 4) if (!nearRb(road[i].s)) ribbon(0.8, 0.14, "#f0d9a5", i, i + 1, 2);
     discAt(PLAZA.x, PLAZA.y, RING_IN, 0.05, "#cfc8b8");
     annulus(RING_IN, RING_OUT + 12, 0.06, "#d8d2c4"); annulus(RING_IN + 6, RING_OUT, 0.1, "#8e949e");
-    discAt(end.x, end.y, 76, 0.06, "#d8d2c4"); discAt(end.x, end.y, 64, 0.1, "#8e949e"); discAt(end.x, end.y, 24, 0.14, "#78c45f");
+    rbS.forEach(s => { const P = at(s); discAt(P.x, P.y, 76, 0.07, "#d8d2c4"); discAt(P.x, P.y, 64, 0.11, "#8e949e"); discAt(P.x, P.y, 24, 0.15, "#78c45f"); });
     // 場所之間的小徑：廣場 → 電影院／匹克球場（東邊，共用一段幹道），廣場 → 水果遊戲庭（西北繞過魚販再往南），球場 → 貪吃蛇競技場（從球場南側繞過去）
     const D45 = (RING_OUT + 3) * Math.SQRT1_2, TRAIL_X = PLAZA.x + 370, FRU_Z = HALL.cz + HALL.d / 2 + 30, SNK_Z = COURT.cz + 110;
     const trails = [
@@ -490,11 +496,11 @@ export function createTown(o) {
       }
     });
     worldG.add(rb.mesh(MAT, false));
-    { const m = MODEL.tree.mk(S0, {}); m.position.set(end.x, 0, end.y); m.scale.setScalar(0.8); worldG.add(m); solids.push([end.x - 24, end.y - 24, end.x + 24, end.y + 24]); }
+  rbS.forEach(s => { const P = at(s), m = MODEL.tree.mk(S0, {}); m.position.set(P.x, 0, P.y); m.scale.setScalar(0.8); worldG.add(m); solids.push([P.x - 24, P.y - 24, P.x + 24, P.y + 24]); });
 
     /* 街邊的樹與路燈（兩戶之間） */
     for (let k = 0; k < kN; k++) {
-      const s = S_FIRST + k * PITCH + PITCH / 2; if (s > roadLen - 40) continue;
+      const s = sOfK(k) + PITCH / 2; if (s > roadLen - 40) continue;
       const P = at(s), th = heading(s), dx = Math.cos(th), dz = Math.sin(th);
       [1, -1].forEach(side => {
         const x = P.x + (-dz * side) * 38, z = P.y + (dx * side) * 38, id = (side === 1) === (k % 2 === 0) ? "tree" : "lamp";
@@ -506,7 +512,7 @@ export function createTown(o) {
        （電影院佔 x 1086‥1286、z 10‥156，所以原本在院內的兩盞路燈移到門前兩側） */
     {
       const lp = [];
-      for (let s = 50, k = 0; s < roadLen; s += 90, k++) { const P = at(s), th = heading(s), side = k % 2 ? -1 : 1; lp.push({ x: P.x - Math.sin(th) * side * 44, z: P.y + Math.cos(th) * side * 44 }); }
+      for (let s = 50, k = 0; s < roadLen; s += 90, k++) { if (nearRb(s)) continue; const P = at(s), th = heading(s), side = k % 2 ? -1 : 1; lp.push({ x: P.x - Math.sin(th) * side * 44, z: P.y + Math.cos(th) * side * 44 }); }
       for (let a = 0; a < 8; a++) { const t = a * Math.PI / 4 + Math.PI / 8; lp.push({ x: PLAZA.x + Math.cos(t) * 178, z: PLAZA.y + Math.sin(t) * 178 }); }
       lp.push({ x: PLAZA.x, z: PLAZA.y - 10 }, { x: NPC_STAND.x - 30, z: 336 }, { x: NPC_STAND.x + 30, z: 336 });
       trailLamps.forEach(p => lp.push(p));
@@ -586,7 +592,7 @@ export function createTown(o) {
 
     /* 住戶的庭院位置（沿著曲線街道，兩側交錯），以及停在路邊的車 */
     H.forEach((h, i) => {
-      const k = i >> 1, side = i % 2 ? -1 : 1, s = S_FIRST + k * PITCH, P = at(s), th = heading(s), dx = Math.cos(th), dz = Math.sin(th);
+      const k = i >> 1, side = i % 2 ? -1 : 1, s = sOfK(k), P = at(s), th = heading(s), dx = Math.cos(th), dz = Math.sin(th);
       const nx = -dz * side, nz = dx * side;                     // 指向「遠離道路」
       const tier = clamp(h.tier | 0, 0, 6), deco = clamp(h.deco | 0, 0, 6);
       const l = { i, h, mine: h.uid === o.uid, tier, M: mapFor(tier, deco), ax: P.x + nx * (EDGE + ZMAX), az: P.y + nz * (EDGE + ZMAX), phi: Math.atan2(-nx, -nz), g: null, built: false, anims: [], proxy: null, cars: [] };

@@ -57,9 +57,9 @@ service cloud.firestore {
     }
 
     // 學員自己寫入遊戲存檔時：欄位限定、coin 不可為負、已領的晉升獎勵不能超過管理員設定的獎銜
-    // 【新增】quest：每日任務進度（map），例如 { d:"2026-11-29", ids:[...], done:{lessonId:true}, unl:true }
+    // quest：每日任務進度（map）；【新增】fq：跟進網站任務進度（map），例如 { d:"2026-12-01", done:{ over:true, fu:true, opp:true } }
     function validGameState(uid) {
-      return request.resource.data.keys().hasOnly(["coins", "totalEarned", "streak", "lastLogin", "rankClaimed", "owned", "equipped", "lessonAwarded", "noteAwarded", "day", "updatedAt", "water", "waterAt", "garden", "deco", "decoUsed", "quest","fq"])
+      return request.resource.data.keys().hasOnly(["coins", "totalEarned", "streak", "lastLogin", "rankClaimed", "owned", "equipped", "lessonAwarded", "noteAwarded", "day", "updatedAt", "water", "waterAt", "garden", "deco", "decoUsed", "quest", "fq"])
         && request.resource.data.coins is number
         && request.resource.data.coins >= 0
         && request.resource.data.get('rankClaimed', 0) <= rankOf(uid)
@@ -74,11 +74,10 @@ service cloud.firestore {
         && request.resource.data.get('deco', 0) >= 0
         && request.resource.data.get('deco', 0) <= 6
         && request.resource.data.get('decoUsed', {}) is map
-        // 每日進度與每日任務紀錄必須是 map
+        // 每日進度、每日任務紀錄、跟進任務紀錄必須是 map
         && request.resource.data.get('day', {}) is map
         && request.resource.data.get('quest', {}) is map
         && request.resource.data.get('fq', {}) is map;
-
     }
 
     // ───────── 會員資料 ─────────
@@ -271,7 +270,7 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
-    // ───────── 【新增】場館音樂（管理員在後台替每個場館貼音樂連結，自動循環播放） ─────────
+    // ───────── 場館音樂（管理員在後台替每個場館貼音樂連結，自動循環播放） ─────────
     // 每一首一份文件（ID 由系統產生）：
     //   zone  : 場館，town（住宅區全區預設）／plaza／lake／court／fruity／cinema
     //   title : 曲名（最多 60 字）
@@ -290,6 +289,19 @@ service cloud.firestore {
         && request.resource.data.src.size() >= 4
         && request.resource.data.src.size() <= 500
         && request.resource.data.t is number;
+      allow delete: if isAdmin();
+    }
+
+    // ───────── 【新增】跟進網站學員名單（管理員手動輸入 Email；文件 ID＝小寫 Email） ─────────
+    // 只有名單內的學員才看得到遊戲裡的跟進任務。學員只能讀「自己 Email」那一份，看不到別人的；
+    // 只有管理員能新增／修改／刪除，也能列出整份名單。
+    match /followMembers/{emailId} {
+      allow read: if isAdmin()
+        || (signedIn() && request.auth.token.email != null && emailId == request.auth.token.email.lower());
+      allow create, update: if isAdmin()
+        && request.resource.data.keys().hasOnly(["email", "addedAt"])
+        && request.resource.data.email is string
+        && request.resource.data.addedAt is number;
       allow delete: if isAdmin();
     }
 

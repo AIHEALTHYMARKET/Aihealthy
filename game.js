@@ -36,7 +36,7 @@ const B = (id, name, breed, price, minRank = 0) => ({ id, slot: "breed", name, b
 const H = (id, name, style, color, price, minRank = 0) => ({ id, slot: "hair", name, style, color, price, minRank });
 const O = (id, name, kind, color, color2, price, minRank = 0) => ({ id, slot: "outfit", name, kind, color, color2, price, minRank });
 const A = (id, name, kind, price, minRank = 0) => ({ id, slot: "accessory", name, kind, price, minRank });
-const W = (id, name) => ({ id, slot: "wings", name, price: 0, minRank: 99, quest: true });   // 只能靠跟進任務解鎖
+const W = (id, name) => ({ id, slot: "wings", name, price: 0, minRank: 99, quest: true });   // 翅膀：只能靠跟進任務解鎖
 export const ITEMS = [
   S("skin_1", "奶油米", "#f3dcb4", 0), S("skin_2", "橘色", "#f5a04a", 0), S("skin_3", "灰藍", "#a9b5c6", 0), S("skin_4", "巧克力", "#8a6a5a", 0), S("skin_5", "雪白", "#fbf6ee", 0),
   S("skin_m", "薄荷綠", "#9fe3c0", 150), S("skin_l", "薰衣草紫", "#c9b6f0", 150), S("skin_p", "蜜桃粉", "#ffb7c8", 150), S("skin_s", "天空藍", "#8fd0ff", 150), S("skin_g", "黃金色", "#e6c35c", 600, 7),
@@ -55,7 +55,7 @@ export const ITEMS = [
   W("wing_glow", "發光的翅膀")
 ];
 const byId = Object.fromEntries(ITEMS.map(i => [i.id, i]));
-// L.skin＝品種（含 breed）、L.fur＝毛色（含 color）
+// L.skin＝品種（含 breed）、L.fur＝毛色（含 color）、L.wings＝翅膀
 const look = e => ({ skin: byId[e.breed] || byId.breed_tabby, fur: byId[e.skin] || byId.skin_1, hair: byId[e.hair] || null, outfit: byId[e.outfit] || byId.outfit_tee, acc: byId[e.accessory] || null, wings: byId[e.wings] || null });
 
 /* ═════════ 狀態 ═════════ */
@@ -79,18 +79,13 @@ const gameOpen = () => { const v = $("view-game"); return !!v && !v.classList.co
 const defaults = () => ({
   coins: 0, totalEarned: 0, streak: 0, lastLogin: "", rankClaimed: 0,
   owned: ITEMS.filter(i => i.price === 0 && !i.minRank).map(i => i.id).concat(CARS.filter(c => c.price === 0 && !c.minRank).map(c => c.id)),
-  equipped: { breed: "breed_tabby", skin: "skin_1", hair: "hair_sb", outfit: "outfit_tee", accessory: "", cars: ["car_bike"], wings: "" },
+  equipped: { breed: "breed_tabby", skin: "skin_1", hair: "hair_sb", outfit: "outfit_tee", accessory: "", wings: "", cars: ["car_bike"] },
   lessonAwarded: {}, noteAwarded: {}, day: { d: "", lessons: 0, notes: 0, listenCoins: 0 },
   water: WATER_MAX, waterAt: 0, garden: {}, deco: 0, decoUsed: {}
 });
 export function init(o) { ({ db, toast, esc, run } = o); }
-export function reset() {
-  stopPresence(); resMap.clear(); onMap.clear(); zone = "town"; clearInterval(waterT);
-  world?.destroy(); world = null; worldCanvas = null; user = null; admin = false; state = null; rank = 0; rewards = []; myReqs = []; cats = []; access = {}; adCat = null; adLessons = []; doneMap = {}; frCat = null; frLessons = []; dqPool = []; progDone = {}; noteLen = {}; dqLoaded = false; cinShows = []; cinSig = ""; musicTracks = []; musicSig = ""; pend = { coins: 0, earn: 0 }; dirty = false;
-  const st = document.querySelector("#view-game .game-stage"); if (st) st.innerHTML = "";
-  fqData = null; fqState = "init";
-  try { fAuth?.signOut(); } catch (_) { /* 忽略 */ }
-}
+export function reset() { stopPresence(); resMap.clear(); onMap.clear(); zone = "town"; clearInterval(waterT);
+; world?.destroy(); world = null; worldCanvas = null; user = null; admin = false; state = null; rank = 0; rewards = []; myReqs = []; cats = []; access = {}; adCat = null; adLessons = []; doneMap = {}; frCat = null; frLessons = []; dqPool = []; progDone = {}; noteLen = {}; dqLoaded = false; cinShows = []; cinSig = ""; musicTracks = []; musicSig = ""; pend = { coins: 0, earn: 0 }; dirty = false; fqData = null; fqState = "init"; try { fAuth?.signOut(); } catch (_) { /* 忽略 */ } const st = document.querySelector("#view-game .game-stage"); if (st) st.innerHTML = ""; }
 const ensureDay = () => { if (state.day?.d !== today()) { state.day = { d: today(), lessons: 0, notes: 0, listenCoins: 0 }; dirty = true; } };
 
 // 遊戲畫面內的提示訊息（不在遊戲畫面時，退回使用全站提示）
@@ -164,21 +159,31 @@ export async function flush() {
   catch (e) { console.error("遊戲存檔失敗", e); pend.coins += p.coins; pend.earn += p.earn; dirty = true; }
 }
 
-/* ═════════ 跟進網站任務（跨專案）═════════ */
+/* ═════════ 跟進網站任務（跨專案）═════════
+   ・只有管理員在後台「跟進網站學員名單」加入 Email 的學員才看得到（followMembers/{小寫Email}）。
+   ・遊戲用第二個 Firebase App 登入跟進專案（同一個 Gmail，點一次「連結」），唯讀 questSync/{uid}。 */
 const FOLLOW_CFG = { apiKey: "AIzaSyAj2yhiiVg07faOhPVNYIrnzmXobrm8_xo", authDomain: "follow-2041f.firebaseapp.com", projectId: "follow-2041f", appId: "1:577807614922:web:a067e166e19baae7ae0533", messagingSenderId: "577807614922" };
 const FQ_COIN = 500;
-let fApp = null, fAuth = null, fDb = null, fUser = null, fqData = null, fqState = "init";   // init / unlinked / mismatch / none / ok
+let fApp = null, fAuth = null, fDb = null, fUser = null, fqData = null, fqState = "init";   // init / off(不在名單) / unlinked / mismatch / none / ok
+const fqVisible = () => ["ok", "unlinked", "mismatch", "none"].includes(fqState);          // 在名單內（才顯示任何跟進相關提示）
+const emailKey = e => String(e || "").trim().toLowerCase();
 function fqInit() {
   if (fApp) return Promise.resolve();
   fApp = initializeApp(FOLLOW_CFG, "follow"); fAuth = getAuth(fApp); fDb = getFirestore(fApp);
   return new Promise(res => onAuthStateChanged(fAuth, u => { fUser = u; res(); }));
 }
+async function fqEnrolled() {
+  if (!user?.email) return false;
+  try { return (await getDoc(doc(db, "followMembers", emailKey(user.email)))).exists(); }
+  catch (e) { console.warn("讀取跟進名單失敗（Rules 可能尚未更新）", e.code || e.message); return false; }
+}
 async function loadFollow() {
   fqData = null;
-  try { await fqInit(); } catch (e) { console.warn("跟進網站初始化失敗", e); fqState = "unlinked"; return; }
-  if (!fUser) { fqState = "unlinked"; return; }
-  if (user?.email && fUser.email !== user.email) { fqState = "mismatch"; return; }
+  if (!(await fqEnrolled())) { fqState = "off"; return; }      // 不在名單：完全不顯示、也不連跟進專案
   try {
+    await fqInit();
+    if (!fUser) { fqState = "unlinked"; return; }
+    if (user?.email && emailKey(fUser.email) !== emailKey(user.email)) { fqState = "mismatch"; return; }
     const s = await getDoc(doc(fDb, "questSync", fUser.uid));
     if (s.exists()) { fqData = s.data(); fqState = "ok"; } else fqState = "none";
   } catch (e) { fqState = "none"; console.warn("讀取跟進任務失敗", e.code || e.message); }
@@ -209,7 +214,7 @@ function fqClaim() {
     setTimeout(() => note("✨ 全部跟進任務完成！獲得「發光的翅膀」"), 2900); world?.refresh();
   }
 }
-async function refreshFollow() { if (!state) return; await loadFollow(); fqClaim(); if (gameOpen() && tab === "follow") paintPanel(); }
+async function refreshFollow() { if (!state) return; await loadFollow(); fqClaim(); if (gameOpen() && (tab === "follow" || tab === "task" || tab === "style")) paintPanel(); }
 document.addEventListener("visibilitychange", () => { if (!document.hidden) refreshFollow(); });
 setInterval(() => { if (state && !document.hidden && fqState === "ok") refreshFollow(); }, 120000);
 function paintFollow() {
@@ -357,7 +362,7 @@ function checkDaily(announce) {
   const ids = (dd.dq || []).filter(id => dqPool.some(l => l.id === id)); if (!ids.length) return;
   if (ids.every(taskDone)) { dd.dqAll = true; dirty = true; schedule(); if (announce) note("🎉 今日學習任務完成！今天每項遊戲都能無限玩"); }
 }
-// 給 NPC 與選單用的今日狀態
+// 給 NPC 與選單用的今日狀態（fq＝跟進網站任務；state 為 off 時 NPC 不會顯示任何跟進內容）
 export function daily() {
   const name = user?.displayName || "學員";
   if (!state) return { name, tasks: [], allDone: false, reason: "off", earned: 0, goal: DAILY_GOAL, decoLv: 0, decoMax: DECO_MAX, decoNext: "", nextRank: "", fq: { state: "init", wings: false, tasks: [] } };
@@ -366,10 +371,8 @@ export function daily() {
   const tasks = (dd.dq || []).map(id => dqPool.find(l => l.id === id)).filter(Boolean).map(l => ({ id: l.id, title: l.title, cat: catName(l.categoryId), done: taskDone(l.id) }));
   const reason = tasks.length ? "" : !cats.some(c => (c.dailyCount | 0) > 0) ? "none" : dqPool.length ? "done" : "off";
   const lv = state.deco | 0;
-  return {
-    name, tasks, allDone: tasks.length > 0 && (!!dd.dqAll || tasks.every(t => t.done)), reason, earned: dd.earned | 0, goal: DAILY_GOAL, decoLv: lv, decoMax: DECO_MAX, decoNext: DECOS[lv] || "", nextRank: RANKS[rank + 1] || "",
-    fq: { state: fqState, wings: !!state.owned.includes("wing_glow"), tasks: (fqTasks() || []).map(k => ({ id: k.id, title: k.title, sub: k.sub, done: k.done })) }
-  };
+  return { name, tasks, allDone: tasks.length > 0 && (!!dd.dqAll || tasks.every(t => t.done)), reason, earned: dd.earned | 0, goal: DAILY_GOAL, decoLv: lv, decoMax: DECO_MAX, decoNext: DECOS[lv] || "", nextRank: RANKS[rank + 1] || "",
+    fq: { state: fqState, wings: !!state.owned.includes("wing_glow"), tasks: (fqTasks() || []).map(k => ({ id: k.id, title: k.title, sub: k.sub, done: k.done })) } };
 }
 // 從 NPC 直接前往某個任務單元：切到該專區、點開分類、點開單元（沿用裝潢廣告的做法）
 function goTask(id) {
@@ -491,22 +494,19 @@ function startLoop() {
   const c = $("gCanvas"); if (!c || !state) return;
   if (!world || worldCanvas !== c) {
     world?.destroy(); worldCanvas = c;
-    const base = {
-      canvas: c, rootEl: $("gView"), tagsEl: $("gTags"), whereEl: $("gWhere"), promptEl: $("gPrompt"), fadeEl: $("gFade"), esc,
+    const base = { canvas: c, rootEl: $("gView"), tagsEl: $("gTags"), whereEl: $("gWhere"), promptEl: $("gPrompt"), fadeEl: $("gFade"), esc,
       theme: () => { const lv = sceneOf(rank); return { ...SCENES[lv], lv, tier: lv, rank }; },
-      look: () => look(state.equipped), deco: () => state.deco | 0, cats: () => cats, allowed, openCat, openView
-    };
+      look: () => look(state.equipped), deco: () => state.deco | 0, cats: () => cats, allowed, openCat, openView };
     if (zone === "town") {
       fishLoad(); selfHouse(); startPresence();
-      world = createTown({
-        ...base, db, admin, scenes: SCENES, uid: user.uid, myName: user.displayName || "我", houses: houseList, houseVer: () => houseVer + ":" + sceneOf(rank) + ":" + (state.deco | 0) + ":" + parkedIds().join(","), others: othersNow, report, enterHome: () => setZone("home", "house"), spawn: spawnAt,
-        note, catchFish, fishCount: () => basket.length, fishValue, sellFish, openFish, award,
+      world = createTown({ ...base, db, admin, scenes: SCENES, uid: user.uid, myName: user.displayName || "我", houses: houseList, houseVer: () => houseVer + ":" + sceneOf(rank) + ":" + (state.deco | 0) + ":" + parkedIds().join(","), others: othersNow, report, enterHome: () => setZone("home", "house"), spawn: spawnAt,
+        note, catchFish, fishCount: () => basket.length, fishValue, sellFish, openFish, award ,
         fruity: { uid: user.uid, info: fruityInfo, start: fruityStart, watchAd: fruityWatchAd, reward: fruityReward, ask },
         npc: { daily, goTask, openMenu: t => openMenu(t), goPlace: k => go(k) },
         cinema: cinemaApi,
         music: musicApi,
         pickle: createPickle({ db, uid: user.uid, name: (user.displayName || "學員").slice(0, 12), note, reward: pickleReward })
-      });
+});
       spawnAt = "";
     } else {
       stopPresence();
@@ -604,7 +604,7 @@ function setZone(z, spawn) {
 }
 function go(k) {
   if (k === "town") { zone === "town" ? world.goto("house") : setZone("town"); }
-  else if (k === "meeting" || k === "lake" || k === "car" || k === "court" || k === "fruity" || k === "npc" || k === "cinema" || k === "snake") { zone === "town" ? world.goto(k) : setZone("town", k); }
+  else if (k === "meeting" || k === "lake" || k === "car" || k === "court" || k === "fruity" || k === "npc" || k === "cinema" || k === "snake" ) {  zone === "town" ? world.goto(k) : setZone("town", k); }
   else { zone === "home" ? world.goto(k) : setZone("home", k); }
 }
 
@@ -616,10 +616,11 @@ export function render() {
 }
 function paintPanel() {
   const root = $("gPanel"); if (!root || !state) return;
-  const tabs = [["daily", "每日任務"], ["style", "造型商店"], ["deco", "房子裝潢"], ["car", "車庫"], ["reward", "獎勵兌換"], ["fish", "魚簍"], ["task", "任務與獎銜"], ["follow", "跟進任務"]];
+  const fqShow = fqVisible();   // 不在跟進網站學員名單（off）或尚未載入（init）→ 不顯示「跟進任務」分頁
+  const tabs = [["daily", "每日任務"], ["style", "造型商店"], ["deco", "房子裝潢"], ["car", "車庫"], ["reward", "獎勵兌換"], ["fish", "魚簍"], ...(fqShow ? [["follow", "跟進任務"]] : []), ["task", "任務與獎銜"]];
   root.innerHTML = `<div class="g-tabs">${tabs.map(([k, n]) => `<button class="g-tab${tab === k ? " active" : ""}" data-gtab="${k}">${n}</button>`).join("")}</div><div id="gBody"></div>`;
   root.querySelectorAll("[data-gtab]").forEach(b => b.onclick = () => { tab = b.dataset.gtab; paintPanel(); });
-  if (tab === "daily") paintDaily(); else if (tab === "style") paintStyle(); else if (tab === "deco") paintDeco(); else if (tab === "car") paintCars(); else if (tab === "reward") paintRewards(); else if (tab === "fish") paintFish(); else if (tab === "follow") paintFollow(); else paintTasks();
+  if (tab === "daily") paintDaily(); else if (tab === "style") paintStyle(); else if (tab === "deco") paintDeco(); else if (tab === "car") paintCars(); else if (tab === "reward") paintRewards(); else if (tab === "fish") paintFish(); else if (tab === "follow" && fqShow) paintFollow(); else paintTasks();
 }
 /* ═════════ 房子外觀裝潢：看廣告＝學習指定分類內一個「沒學過、沒用過」的檔案 ═════════ */
 async function loadAds() {
@@ -715,7 +716,9 @@ function fruityReward(score, won) {
 }
 
 function paintStyle() {
-  const slots = [["breed", "品種"], ["skin", "毛色"], ["hair", "髮型"], ["outfit", "服裝"], ["accessory", "配飾"], ["wings", "翅膀"]];
+  const wingOk = fqVisible() || state.owned.includes("wing_glow");   // 不在跟進網站名單、也沒有翅膀 → 不顯示「翅膀」分頁
+  const slots = [["breed", "品種"], ["skin", "毛色"], ["hair", "髮型"], ["outfit", "服裝"], ["accessory", "配飾"], ...(wingOk ? [["wings", "翅膀"]] : [])];
+  if (slotTab === "wings" && !wingOk) slotTab = "breed";
   const list = ITEMS.filter(i => i.slot === slotTab).sort((a, b) => (a.minRank || 0) - (b.minRank || 0) || a.price - b.price);
   $("gBody").innerHTML = `<div class="g-slots">${slots.map(([k, n]) => `<button class="g-slot${slotTab === k ? " active" : ""}" data-slot="${k}">${n}</button>`).join("")}</div><div class="g-grid">${list.map(it => {
     const own = state.owned.includes(it.id), on = state.equipped[it.slot] === it.id, locked = !own && (it.quest || it.minRank > rank);
@@ -817,7 +820,7 @@ function paintTasks() {
     ${row(d.lessons > 0, "完成學習單元", `每個單元首次完成 +50 coin（今天完成 ${d.lessons} 個）`)}
     ${row(d.notes > 0, "寫學習筆記", `每個單元首次寫 10 字以上筆記 +5 coin（今天 ${d.notes} 則）`)}
     ${row(d.listenCoins >= 30, "專心收聽", `每播放 60 秒 +1 coin，每天最多 30（今天 ${d.listenCoins}/30）`)}
-    ${row(state.owned.includes("wing_glow"), "跟進網站任務", `有使用跟進網站的學員：逾期減半／歸零、跟進 5 位顧客、邀約 1 位 Opp，每項 ${FQ_COIN} coin 無上限，同一天全完成解鎖發光翅膀（見「跟進任務」分頁）`)}
+    ${fqVisible() ? row(state.owned.includes("wing_glow"), "跟進網站任務", `逾期減半／歸零、跟進 5 位顧客、邀約 1 位 Opp，每項 ${FQ_COIN} coin 無上限，同一天全完成解鎖發光翅膀（見「跟進任務」分頁）`) : ""}
     ${row(false, "照顧花園", `水桶最多 ${WATER_MAX} 滴、每 3 小時補滿；到花園種花種樹、澆水，成熟後收成賺 coin（水越多的植物賺越多）`)}
     ${row(false, "開車兜風", "走到停車位的車旁按「上車開走」，點地面前往；按「下車」把車停在原地")}
     ${row((d.fyPlays | 0) > 0, "水果合成遊戲庭", `住宅區的遊戲庭，每天免費 ${FR_FREE} 次，合成大西瓜獲勝可得 coin（今天已玩 ${d.fyPlays | 0} 次）`)}
@@ -835,7 +838,7 @@ export async function renderAdmin() {
   const box = $("gameAdminBody"); if (!box || !admin) return;
   box.innerHTML = "<div class='empty-state'>載入中…</div>";
   try {
-    const [us, rk, rw, rq, ll, cn, tm] = await Promise.all([getDocs(collection(db, "users")), getDocs(collection(db, "memberRanks")), getDocs(collection(db, "gameRewards")), getDocs(collection(db, "rewardRequests")), getDocs(collection(db, "lessons")), getDocs(collection(db, "cinemaShows")).catch(() => null), getDocs(collection(db, "townMusic")).catch(() => null)]);
+    const [us, rk, rw, rq, ll, cn, tm, fm] = await Promise.all([getDocs(collection(db, "users")), getDocs(collection(db, "memberRanks")), getDocs(collection(db, "gameRewards")), getDocs(collection(db, "rewardRequests")), getDocs(collection(db, "lessons")), getDocs(collection(db, "cinemaShows")).catch(() => null), getDocs(collection(db, "townMusic")).catch(() => null), getDocs(collection(db, "followMembers")).catch(() => null)]);
     const ranks = {}; rk.forEach(d => ranks[d.id] = d.data().rank | 0);
     const users = us.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => String(a.name || a.email).localeCompare(String(b.name || b.email)));
     const rws = rw.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => (a.cost || 0) - (b.cost || 0));
@@ -844,6 +847,7 @@ export async function renderAdmin() {
     const shows = cn ? cn.docs.map(d => ({ id: d.id, ...d.data() })).filter(x => x.start > 0).sort((a, b) => b.start - a.start) : [];
     const tracks = tm ? tm.docs.map(d => ({ id: d.id, ...d.data() })).filter(x => x.src && MUSIC_ZONE_KEYS.includes(x.zone)).sort((a, b) => (a.t || 0) - (b.t || 0)) : [];
     const recent = reqs.slice(0, 50);
+    const fmList = fm ? fm.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => a.id.localeCompare(b.id)) : [];
     const when = t => secs(t) ? new Date(secs(t) * 1000).toLocaleString("zh-TW", { hour12: false }) : "";
     const whenMs = ms => new Date(ms).toLocaleString("zh-TW", { hour12: false });
     const nowMs = Date.now() + clockOff;
@@ -851,6 +855,10 @@ export async function renderAdmin() {
     const slotLabel = s => s.label + (s.minTier ? `（${SCENES[s.minTier].name}起）` : "");
     const showState = s => { const end = s.dur > 0 ? s.start + s.dur * 60000 : null; return s.start > nowMs ? "⏳ 尚未開演" : end && nowMs >= end ? "✔ 已結束" : "▶ 放映中／最近一場"; };
     box.innerHTML = `
+    <div class="panel"><h3>📞 跟進網站學員名單</h3><p class="form-hint">只有名單內的 Email 才看得到跟進任務（選單分頁、任務官對話、造型商店翅膀分頁等相關提示）。Email 必須與學員登入遊戲與跟進網站的 Gmail 相同（不分大小寫）。可一次貼多個，用換行、逗號或空白分隔。</p>
+      <form id="fmForm" class="form-stack"><label>新增 Email<textarea id="fmEmails" rows="3" placeholder="a@gmail.com&#10;b@gmail.com"></textarea></label><button class="btn btn-primary">加入名單</button></form>
+      <p class="eyebrow" style="margin:16px 0 6px">名單（共 ${fmList.length} 位）</p>
+      ${fmList.map(m => `<div class="admin-item"><div><b style="word-break:break-all">${esc(m.id)}</b></div><div class="admin-actions"><button class="mini-btn danger" data-fmdel="${esc(m.id)}">移除</button></div></div>`).join("") || "<div class='empty-state'>名單是空的，沒有任何學員看得到跟進任務。</div>"}</div>
     <div class="panel"><h3>🎵 場館音樂</h3><p class="form-hint">替每個場館貼上音樂連結，學員走進該場館就會自動播放，並<b>自動循環</b>（同一個場館貼多首，會依加入順序一首接一首，播完整份清單再從頭開始）。沒有設定音樂的場館，會沿用「住宅區（全區預設）」的音樂；走到有自己音樂的場館時會淡出、淡入換歌。支援：YouTube 連結（需允許嵌入），或 https 開頭的 .mp3／.m4a／.ogg／.wav 直連網址。學員畫面左下角的 🔊 可以自己開關。</p>
       <form id="musForm" class="form-stack"><label>播放地點<select id="msZone">${MUSIC_ZONES.map(([k, n]) => `<option value="${esc(k)}">${esc(n)}</option>`).join("")}</select></label><label>曲名（選填）<input id="msTitle" maxlength="60" placeholder="例如：輕鬆午後"></label><label>音樂連結<input id="msLink" required placeholder="https://www.youtube.com/watch?v=... 或 https://.../song.mp3"></label><button class="btn btn-primary">新增音樂</button></form>
       ${MUSIC_ZONES.map(([k, n]) => { const L = tracks.filter(x => x.zone === k); return `<p class="eyebrow" style="margin:16px 0 6px">${esc(n)}　<span style="color:#98a1af">${L.length} 首</span></p>` + (L.map(s => `<div class="admin-item"><div><b>${esc(s.title || "未命名音樂")}</b><small style="word-break:break-all">${esc(String(s.src).replace(/^yt:/, "YouTube："))}</small></div><div class="admin-actions"><button class="mini-btn danger" data-msdel="${esc(s.id)}">刪除</button></div></div>`).join("") || `<div class='empty-state'>${k === "town" ? "尚未設定（整個住宅區沒有音樂）" : "尚未設定（沿用住宅區全區預設音樂）"}</div>`); }).join("")}</div>
@@ -867,6 +875,17 @@ export async function renderAdmin() {
     <div class="panel"><h3>獎勵清單</h3>${rws.map(r => `<div class="admin-item"><div><b>${esc(r.title)}</b><small>${r.cost} coin${r.rankRequired ? "｜需「" + esc(RANKS[r.rankRequired]) + "」" : ""}｜${r.active === false ? "已下架" : "上架中"}</small></div><div class="admin-actions"><button class="mini-btn" data-rwtoggle="${esc(r.id)}" data-on="${r.active === false ? 1 : 0}">${r.active === false ? "上架" : "下架"}</button><button class="mini-btn danger" data-rwdel="${esc(r.id)}">刪除</button></div></div>`).join("") || "<div class='empty-state'>尚未建立獎勵。</div>"}</div></div>
     <div class="panel"><h3>學員獎銜</h3><p class="form-hint">選擇後立即儲存。學員重新整理後，房子會升級並獲得晉升 coin（每個獎銜只發一次）。</p>${users.map(u => `<div class="member-row"><div><b>${esc(u.name || "未提供名稱")}</b><small>${esc(u.email || "")}</small></div><select class="g-rank-sel" data-rankuid="${esc(u.id)}" data-email="${esc(u.email || "")}" data-name="${esc(u.name || "")}">${rankOpts(ranks[u.id] | 0)}</select></div>`).join("") || "<div class='empty-state'>還沒有學員。</div>"}</div>`;
     const again = () => renderAdmin();
+    // 跟進網站學員名單：新增／移除
+    box.querySelector("#fmForm").onsubmit = async e => {
+      e.preventDefault();
+      const list = [...new Set($("fmEmails").value.split(/[\s,;，；]+/).map(emailKey).filter(x => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(x)))];
+      if (!list.length) { toast("沒有找到有效的 Email"); return; }
+      await run(async () => { const b = writeBatch(db); list.forEach(m => b.set(doc(db, "followMembers", m), { email: m, addedAt: Date.now() })); await b.commit(); await again(); }, `已加入 ${list.length} 位學員`);
+    };
+    box.querySelectorAll("[data-fmdel]").forEach(b => b.onclick = async () => {
+      if (!confirm("確定移除這位學員？（他之後在遊戲裡就看不到跟進任務）")) return;
+      await run(async () => { await deleteDoc(doc(db, "followMembers", b.dataset.fmdel)); await again(); }, "已移除");
+    });
     // 場館音樂：新增／刪除
     box.querySelector("#musForm").onsubmit = async e => {
       e.preventDefault();

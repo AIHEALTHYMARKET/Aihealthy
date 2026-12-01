@@ -30,6 +30,7 @@ import { createWeatherFx } from "./weather.js";
 import { createLamps } from "./lamps.js";
 import { createMusic } from "./music.js";
 import { createMeeting } from "./meeting.js";
+import { createHoops } from "./hoops.js";
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const r1 = v => Math.round(v * 10) / 10;
@@ -63,6 +64,12 @@ const RIDE = {
 // 街道的走向：由直線慢慢左右彎曲
 const heading = s => Math.PI / 2 + 0.38 * Math.sin(s / 380);
 const W = (lx, ly) => [PLAZA.x + (lx - PC.x) * PK, PLAZA.y + (ly - PC.y) * PK];
+// 投籃機：第一戶與第二戶之間的路邊（路程 s=360、430，第一排住戶佔 56‥344、第二排佔 446‥734，剛好落在空檔）
+const roadAt = s => { let x = PLAZA.x, y = PLAZA.y + RING_OUT - 6; for (let q = 0; q < s; q += 10) { const th = heading(q); x += Math.cos(th) * 10; y += Math.sin(th) * 10; } return { x, y }; };
+const HOOP_MACH = [360, 430].map(s => {
+  const P = roadAt(s), th = heading(s), dx = Math.cos(th), dz = Math.sin(th), nx = -dz, nz = dx;   // n＝指向路外
+  return { x: P.x + nx * 38, z: P.y + nz * 38, yaw: Math.atan2(-nx, -nz), sx: P.x + nx * 20, sy: P.y + nz * 20 };
+});
 const free3 = r => r.traverse(x => { x.geometry?.dispose?.(); });
 const hsh = s => { let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; };
 // 所在位置（areaOf 的名稱）→ 場館音樂代碼；沒列到的（街道、住戶的家…）都算 town＝全區預設
@@ -201,6 +208,7 @@ export function createTown(o) {
   // 場館音樂（music.js，只建立一次；o.music 由 game.js 提供，沒有就不啟用）
   let music = null;
   let meeting = null;   // 公共會議室視訊（meeting.js）
+  let hoops = null, hoopG = null; const hpReg = { solids: [], proxies: [], markers: [], labels: [] };   // 投籃機（hoops.js）
 
   const mapCache = new Map();
   const mapFor = (tier, deco) => { const k = tier + "|" + deco; let m = mapCache.get(k); if (!m) { m = buildMap(tier, [], deco, true); mapCache.set(k, m); } return m; };

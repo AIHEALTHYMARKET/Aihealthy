@@ -292,6 +292,19 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
+    // ───────── 住宅區聊天室（訊息只在遊戲畫面內顯示，離開就刪除自己的訊息） ─────────
+    match /townChat/{msgId} {
+      allow read: if signedIn();
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly(["uid","name","text","t"])
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.name is string && request.resource.data.name.size() <= 40
+        && request.resource.data.text is string
+        && request.resource.data.text.size() >= 1 && request.resource.data.text.size() <= 100
+        && request.resource.data.t is number;
+      allow delete: if isAdmin() || (signedIn() && resource.data.uid == request.auth.uid);
+    }
+
     // ───────── 【新增】跟進網站學員名單（管理員手動輸入 Email；文件 ID＝小寫 Email） ─────────
     // 只有名單內的學員才看得到遊戲裡的跟進任務。學員只能讀「自己 Email」那一份，看不到別人的；
     // 只有管理員能新增／修改／刪除，也能列出整份名單。

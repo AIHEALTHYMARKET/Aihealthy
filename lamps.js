@@ -4,8 +4,11 @@
      廣場、球場、遊戲庭、任務官、湖邊用大範圍、中心最亮往外慢慢淡出的柔光；另外 10 盞真正的點光源跟著角色換到最近的路燈，
      照亮房子、地面與路面，所以路、場地、建築都看得清楚。
    ・夜間另外加一層冷色的「月光」環境補光（隨亮度 v 淡入淡出），讓遠處也看得到，但仍是夜晚的藍色調。
+   ・【室內隱藏】進入會議廳（meeting.js 的 setHall(true) 會送出 "hall-indoor" 事件）時，
+     所有路燈的柱子、燈頭、光暈、街道光帶、場地柔光都會隱藏，離開會議廳才恢復，室內畫面不會再看到路燈柱子。
    ・用法：const L = createLamps(scene); L.setPoints([{x,z}]); L.setRoad([{x,z}]); L.setSpots([{x,z,r}]);
-          每幀 L.update(亮度0~1, 焦點x, 焦點z); 結束 L.destroy() */
+          每幀 L.update(亮度0~1, 焦點x, 焦點z); 結束 L.destroy()
+          另有 L.setIndoor(true/false) 可手動切換室內模式（一般不用，會議廳會自動觸發） */
 import * as THREE from "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js";
 
 const CAP = 420, NL = 10, ROAD_W = 78;
@@ -46,8 +49,16 @@ export function createLamps(scene) {
   const spMat = new THREE.MeshBasicMaterial({ map: radial, color: "#ffd9a0", transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3, fog: false });
   let ribbon = null, spots = null, spGeo = null;
   const lights = Array.from({ length: NL }, () => { const l = new THREE.PointLight("#ffd9a0", 0, 420, 1); g.add(l); return l; });
-  let pts = [];
+  let pts = [], indoor = false;
   const M = new THREE.Matrix4(), cOff = new THREE.Color("#7a7560"), cOn = new THREE.Color("#fff3b8");
+
+  /* 室內模式：進會議廳時隱藏柱子、燈頭、光暈與地面光帶（點光源與月光不動，室內亮度不變） */
+  function setIndoor(on) {
+    indoor = !!on;
+    posts.visible = arms.visible = heads.visible = !indoor;
+  }
+  const onIndoor = e => setIndoor(!!(e && e.detail && e.detail.on));
+  window.addEventListener("hall-indoor", onIndoor);
 
   function setPoints(list) {
     pts = list.slice(0, CAP); const n = pts.length, pos = new Float32Array(n * 3);
@@ -81,7 +92,8 @@ export function createLamps(scene) {
     v = Math.max(0, Math.min(1, v || 0));
     bulb.color.copy(cOff).lerp(cOn, v); haloMat.opacity = 0.7 * v; sMat.opacity = 0.62 * v; spMat.opacity = 0.32 * v;
     moon.intensity = MOON * v;
-    halo.visible = v > 0.01; if (ribbon) ribbon.visible = v > 0.01; if (spots) spots.visible = v > 0.01;
+    const vis = v > 0.01 && !indoor;                                   // 室內不顯示光暈／光帶／柔光
+    halo.visible = vis; if (ribbon) ribbon.visible = vis; if (spots) spots.visible = vis;
     if (v < 0.01 || !pts.length) { lights.forEach(l => { l.intensity = 0; }); return; }
     const best = [];
     for (let i = 0; i < pts.length; i++) {
@@ -91,8 +103,9 @@ export function createLamps(scene) {
     lights.forEach((l, k) => { const b = best[k]; if (!b) { l.intensity = 0; return; } l.position.set(pts[b.i].x, 34, pts[b.i].z); l.intensity = 38 * v; });
   }
   return {
-    setPoints, setRoad, setSpots, update,
+    setPoints, setRoad, setSpots, setIndoor, update,
     destroy() {
+      window.removeEventListener("hall-indoor", onIndoor);
       scene.remove(g); [post, arm, head, hg].forEach(x => x.dispose()); [dark, bulb, haloMat, sMat, spMat, radial, strip].forEach(x => x.dispose());
       [posts, arms, heads].forEach(m => m.dispose()); if (ribbon) ribbon.geometry.dispose(); if (spGeo) spGeo.dispose(); lights.forEach(l => l.dispose?.()); moon.dispose?.();
     }

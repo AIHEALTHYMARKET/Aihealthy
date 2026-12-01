@@ -10,6 +10,8 @@
    ・連線方式：WebRTC 點對點（每個人連每個人），信令走 Firestore meetRooms/main（peers／signals／chat）。
      只用 STUN，沒有 TURN；少數網路（公司／電信 NAT）可能連不上，需要的話在 ICE 加入自己的 TURN 伺服器。
      建議同時開會 6 人以內。
+   ・【室內隱藏路燈】setHall(true/false) 會對 window 送出 "hall-indoor" 事件（detail.on），
+     lamps.js 收到後會隱藏路燈柱子與光暈，所以會議廳室內不會再看到路燈。
    用法（game.js 建立、town.js 使用）：
      const m = createMeeting({ db, uid, name, admin, uiRoot, note });
      m.attach(scene, 小螢幕{ x, y, z, w }, 大螢幕{ x, y, z, w });   // 小螢幕：在會議廳外看；大螢幕：進會議廳室內時顯示
@@ -532,9 +534,11 @@ export function createMeeting(c) {
   }
   function show() { isOpen = true; panel.classList.remove("hidden"); subPeers(); startChat(); setTab(tab); applyZ(); paintMain(); paintPanel(); }
   function hide() { exitFs(); isOpen = false; panel.classList.add("hidden"); if (!joined && !hall) stopChat(); paint(); }
+  // 通知路燈（lamps.js）：進會議廳＝室內，隱藏路燈柱子與光暈
+  const tellIndoor = on => { try { window.dispatchEvent(new CustomEvent("hall-indoor", { detail: { on: !!on } })); } catch (_) { /* 忽略 */ } };
   // town.js 進出會議廳時呼叫：顯示／隱藏場景內的按鈕與聊天室，以及大螢幕
   function setHall(on) {
-    on = !!on; if (hall === on) return; hall = on; hud.classList.toggle("hidden", !on);
+    on = !!on; if (hall === on) return; hall = on; hud.classList.toggle("hidden", !on); tellIndoor(on);
     if (on) { subPeers(); startChat(); if (!hudMin) unread = 0; renderHud(); paintMain(); }
     else if (!joined && !isOpen) stopChat();
     paint();
@@ -566,7 +570,7 @@ export function createMeeting(c) {
     destroy() {
       dead = true; clearInterval(hb); window.removeEventListener("pagehide", onHide); window.removeEventListener("resize", onResize);
       document.removeEventListener("fullscreenchange", onFsChange); document.removeEventListener("webkitfullscreenchange", onFsChange);
-      exitFs();
+      exitFs(); if (hall) { hall = false; tellIndoor(false); }
       const was = joined; joined = false; stopLocal(); for (const r of R.values()) closeAll(r);
       if (was) deleteDoc(doc(db, "meetRooms", ROOM, "peers", uid)).catch(() => {});
       if (sigUnsub) sigUnsub(); if (peerUnsub) peerUnsub(); if (chatUnsub) chatUnsub(); if (roomUnsub) roomUnsub();

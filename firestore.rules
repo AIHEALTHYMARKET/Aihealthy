@@ -363,6 +363,38 @@ service cloud.firestore {
         || resource.data.p2 == request.auth.uid || isAdmin());
     }
 
+    // ───────── 投籃機 PK（單一文件 hoopPk/m1） ─────────
+    // ph：wait 等對手／play 比賽中／end 結束；s1、s2 各自總分；f1、f2：1＝打完、2＝中途離開（認輸）
+    function validHoop() {
+      let d = request.resource.data;
+      return d.keys().hasOnly(["p1","n1","p2","n2","ph","start","s1","s2","f1","f2","t"])
+        && d.p1 is string && d.p2 is string
+        && d.n1 is string && d.n1.size() <= 40 && d.n2 is string && d.n2.size() <= 40
+        && d.ph in ["wait","play","end"]
+        && d.start is number && d.t is number
+        && d.s1 is number && d.s2 is number && d.s1 >= 0 && d.s2 >= 0 && d.s1 <= 1000 && d.s2 <= 1000
+        && d.f1 is number && d.f2 is number;
+    }
+    match /hoopPk/{pkId} {
+      allow read: if signedIn();
+      allow create: if signedIn() && pkId == "m1" && validHoop()
+        && request.resource.data.p1 == request.auth.uid && request.resource.data.ph == "wait";
+      allow update: if signedIn() && pkId == "m1" && validHoop() && (
+        // 參賽者更新分數／狀態（雙方名單不能改）
+        ((resource.data.p1 == request.auth.uid || resource.data.p2 == request.auth.uid)
+          && request.resource.data.p1 == resource.data.p1 && request.resource.data.p2 == resource.data.p2)
+        // 第二位學員加入等待中的挑戰
+        || (resource.data.ph == "wait" && resource.data.p2 == "" && request.resource.data.p2 == request.auth.uid
+          && request.resource.data.p1 == resource.data.p1)
+        // 接手過期的舊挑戰
+        || (request.resource.data.p1 == request.auth.uid && request.resource.data.ph == "wait"
+          && request.resource.data.t - resource.data.t > 20000)
+      );
+      allow delete: if signedIn() && (resource.data.p1 == request.auth.uid
+        || resource.data.p2 == request.auth.uid || isAdmin()
+        || request.time.toMillis() - resource.data.t > 150000);
+    }
+
        // ───────── 公共會議室（視訊＋聊天＋管理員鎖定） ─────────
     match /meetRooms/{roomId} {
       allow read: if signedIn();

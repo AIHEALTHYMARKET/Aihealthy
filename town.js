@@ -780,6 +780,7 @@ export function createTown(o) {
   function activate(b) { if (near === b && !path.length) { const i = info(b); if (i) i.acts[0].fn(); return; } walkTo(b.sx, b.sy); if (b.seat) pendingSit = b; }
   function tap(e) {
     if (court && court.playing()) { court.press(); return; }   // 比賽中：點畫面＝發球／回擊
+    if (hoops && hoops.playing()) return;
     if (cinema && cinema.fp()) return;                         // 看電影中：點畫面不會走開（要離開請按「起身」）
     const r = c.getBoundingClientRect(); ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1); ray.setFromCamera(ndc, cam);
     if (drv) { if (!drv.exit && ray.ray.intersectPlane(gPlane, hitV)) { drv.target = { x: hitV.x, y: hitV.z }; report(); } return; }
@@ -942,6 +943,7 @@ export function createTown(o) {
     if (npc) npc.update(t, Date.now());
     if (cinema) cinema.update(t, Date.now());
     if (snake) snake.update(t);
+    if (hoops) hoops.update(t, Date.now());
     if (meeting) meeting.update(t, Date.now(), Math.hypot(pos.x - PLAZA.x, pos.y - PLAZA.y));
     if (myRig) myRig.root.visible = !(cinema && cinema.fp());      // 第一人稱看電影時，不畫自己的貓咪（免得擋住鏡頭）
     if (Math.hypot(pos.x - PLAZA.x, pos.y - PLAZA.y) < 600) anims.forEach(f => f(t));
@@ -995,6 +997,7 @@ export function createTown(o) {
     if (name === "fruity") return { x: HALL.cx, y: HALL.cz + HALL.d / 2 + 30 };
     if (name === "cinema") return { x: CIN_STAND.x - 40, y: CIN_STAND.y + 4 };
     if (name === "snake") return { x: SNK_STAND.x - 30, y: SNK_STAND.y };
+    if (name === "hoops") return { x: HOOP_MACH[0].sx, y: HOOP_MACH[0].sy };
     if (name === "npc") return { x: NPC_STAND.x, y: NPC_STAND.y };
     const cc = myCar(); return cc ? { x: cc.home.x, y: cc.home.z } : { x: PLAZA.x, y: PLAZA.y + 70 };
   };
@@ -1092,6 +1095,7 @@ export function createTown(o) {
     else if (o.spawn === "fruity") sp = { x: HALL.cx, y: HALL.cz + HALL.d / 2 + 30 };
     else if (o.spawn === "cinema") sp = { x: CIN_STAND.x, y: CIN_STAND.y };
     else if (o.spawn === "snake") sp = { x: SNK_STAND.x, y: SNK_STAND.y };
+    else if (o.spawn === "hoops") sp = { x: HOOP_MACH[0].sx, y: HOOP_MACH[0].sy };
     else if (o.spawn === "npc") sp = { x: NPC_STAND.x, y: NPC_STAND.y };
     else if (o.spawn === "car" && myCar()) sp = standNear(myCar());
     else sp = { x: doorOb.sx, y: doorOb.sy };
@@ -1109,6 +1113,7 @@ export function createTown(o) {
       if (npc) { npc.destroy(); npc = null; } if (npcG) scene.remove(npcG);
       if (cinema) { cinema.destroy(); cinema = null; } if (cinG) scene.remove(cinG);
       if (snake) { snake.destroy(); snake = null; } if (snkG) scene.remove(snkG);
+      if (hoops) { hoops.destroy(); hoops = null; } if (hoopG) scene.remove(hoopG);
       if (music) { music.destroy(); music = null; }
       if (meeting) { meeting.destroy(); meeting = null; }
       peers.forEach(e => { if (e.rig) { scene.remove(e.rig.root); free3(e.rig.root); } removeCar(e); if (e.rod) { scene.remove(e.rod); freeRod(e.rod); } e.el.remove(); }); peers.clear();
@@ -1127,6 +1132,7 @@ export function createTown(o) {
       else if (name === "fruity") walkTo(HALL.cx, HALL.cz + HALL.d / 2 + 30);
       else if (name === "cinema") walkTo(CIN_STAND.x, CIN_STAND.y);
       else if (name === "snake") walkTo(SNK_STAND.x, SNK_STAND.y);
+      else if (name === "hoops") walkTo(HOOP_MACH[0].sx, HOOP_MACH[0].sy);
       else if (name === "npc") walkTo(NPC_STAND.x, NPC_STAND.y);
       else if (name === "car" && myCar()) { const p = standNear(myCar()); walkTo(p.x, p.y); }
       else walkTo(doorOb.sx, doorOb.sy);

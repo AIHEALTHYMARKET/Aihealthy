@@ -28,6 +28,8 @@ const WATER_MAX = 50, DROP_MS = 3 * 3600 * 1000 / WATER_MAX;
 const DECOS = ["花箱", "遮陽棚", "串燈", "花拱門", "圓圓樹籬", "旗幟"], DECO_MAX = DECOS.length;
 // 每日任務：每天從「任務池」輪流挑幾個學習單元、筆記要超過幾個字、每天的 coin 目標
 const DAILY_N = 2, NOTE_MIN = 50, DAILY_GOAL = 100;
+// 投籃機：每天最多賺幾 coin（單人＋PK 合計）、PK 獲勝獎勵（平手各拿一半）
+const HP_DAY_CAP = 300, HP_PK_COIN = 60;
 
 /* ═════════ 裝扮資料（Q 版貓咪：品種＝外型與花紋，毛色＝顏色）═════════ */
 const S = (id, name, color, price, minRank = 0) => ({ id, slot: "skin", name, color, price, minRank });   // 毛色（沿用舊的 skin_ 編號，舊購買紀錄不會丟）
@@ -459,7 +461,7 @@ function ensureStage() {
 <button type="button" class="g-menubtn" id="gMenuBtn">☰ 選單</button>
 <button type="button" class="g-music hidden" id="gMusic" aria-label="音樂">🔊</button>
 <div id="gPrompt" class="g-prompt hidden"></div>
-<div class="g-goto"><button type="button" data-go="town">🏘 住宅區</button><button type="button" data-go="npc">📋 任務官</button><button type="button" data-go="house">🏠 我的家</button><button type="button" data-go="garden">🌷 花園</button><button type="button" data-go="meeting">🏛 會議室</button><button type="button" data-go="lake">🎣 湖畔</button><button type="button" data-go="court">🏓 球場</button><button type="button" data-go="cinema">🎬 電影院</button><button type="button" data-go="fruity">🍉 遊戲庭</button><button type="button" data-go="snake">🐍 貪吃蛇</button><button type="button" data-go="car">🚗 我的車</button></div>
+<div class="g-goto"><button type="button" data-go="town">🏘 住宅區</button><button type="button" data-go="npc">📋 任務官</button><button type="button" data-go="house">🏠 我的家</button><button type="button" data-go="garden">🌷 花園</button><button type="button" data-go="meeting">🏛 會議室</button><button type="button" data-go="lake">🎣 湖畔</button><button type="button" data-go="court">🏓 球場</button><button type="button" data-go="cinema">🎬 電影院</button><button type="button" data-go="fruity">🍉 遊戲庭</button><button type="button" data-go="snake">🐍 貪吃蛇</button><button type="button" data-go="hoops">🏀 投籃機</button><button type="button" data-go="car">🚗 我的車</button></div>
 <div id="gSheet" class="g-sheet hidden"></div>
 <div id="gMenu" class="g-menu hidden"><div class="g-menu-head"><b>🏡 我的家園</b><button type="button" id="gMenuX" aria-label="關閉選單">×</button></div><div class="g-menu-body"><div id="gPanel"></div><div class="game-rank"><div class="bar"><i id="gRankBar"></i></div><span id="gNext"></span></div></div></div>
 <div id="gDlg" class="g-dlg hidden"></div>
@@ -498,6 +500,7 @@ function startLoop() {
         fruity: { uid: user.uid, info: fruityInfo, start: fruityStart, watchAd: fruityWatchAd, reward: fruityReward, ask },
         npc: { daily, goTask, openMenu: t => openMenu(t), goPlace: k => go(k) },
         cinema: cinemaApi,
+        hoops: { uid: user.uid, name: (user.displayName || "學員").slice(0, 12), db, now: () => Date.now() + clockOff, ask, info: hoopInfo, reward: hoopReward },
         music: musicApi,
         pickle: createPickle({ db, uid: user.uid, name: (user.displayName || "學員").slice(0, 12), note, reward: pickleReward })
 });
@@ -598,7 +601,7 @@ function setZone(z, spawn) {
 }
 function go(k) {
   if (k === "town") { zone === "town" ? world.goto("house") : setZone("town"); }
-  else if (k === "meeting" || k === "lake" || k === "car" || k === "court" || k === "fruity" || k === "npc" || k === "cinema" || k === "snake" ) {  zone === "town" ? world.goto(k) : setZone("town", k); }
+  else if (k === "meeting" || k === "lake" || k === "car" || k === "court" || k === "fruity" || k === "npc" || k === "cinema" || k === "snake" || k === "hoops") {  zone === "town" ? world.goto(k) : setZone("town", k); }
   else { zone === "home" ? world.goto(k) : setZone("home", k); }
 }
 
@@ -706,6 +709,24 @@ function fruityReward(score, won) {
   let n = won ? 50 : Math.min(20, Math.floor(score / 200));
   n = Math.min(n, 150 - (d.fyCoins | 0)); if (n <= 0) return 0;
   d.fyCoins = (d.fyCoins | 0) + n; dirty = true; award(n, won ? "合成大西瓜！" : "水果遊戲獎勵"); return n;
+}
+/* ═════════ 投籃機：單人總分 ÷ 2 ＝ coin；PK 勝 HP_PK_COIN、平手各一半；每天合計上限 HP_DAY_CAP ═════════ */
+function hoopInfo() {
+  if (!state) return { cap: HP_DAY_CAP, left: 0, pkCoin: HP_PK_COIN };
+  ensureDay(); return { cap: HP_DAY_CAP, left: Math.max(0, HP_DAY_CAP - (state.day.hpCoins | 0)), pkCoin: HP_PK_COIN };
+}
+function hoopReward(kind, total, id) {
+  if (!state) return 0; ensureDay(); const d = state.day;
+  if (kind !== "solo") {                                   // PK 用開賽時間當編號，同一場只領一次
+    d.hpIds = d.hpIds || []; const key = String(id);
+    if (d.hpIds.includes(key)) return 0;
+    d.hpIds.push(key); dirty = true; schedule();
+  }
+  let n = kind === "solo" ? Math.floor(total / 2) : kind === "pk" ? HP_PK_COIN : Math.floor(HP_PK_COIN / 2);
+  n = Math.min(n, HP_DAY_CAP - (d.hpCoins | 0)); if (n <= 0) return 0;
+  d.hpCoins = (d.hpCoins | 0) + n; dirty = true;
+  award(n, kind === "solo" ? "投籃機挑戰" : kind === "pk" ? "投籃機 PK 獲勝" : "投籃機 PK 平手");
+  return n;
 }
 
 function paintStyle() {
@@ -819,6 +840,7 @@ function paintTasks() {
     ${row((d.fyPlays | 0) > 0, "水果合成遊戲庭", `住宅區的遊戲庭，每天免費 ${FR_FREE} 次，合成大西瓜獲勝可得 coin（今天已玩 ${d.fyPlays | 0} 次）`)}
     ${row(false, "皇家電影院", "住宅區的電影院，依管理員安排的場次，坐到座位上時間一到就自動播放")}
     ${row(false, "貪吃蛇競技場", "住宅區最東邊的蛇形場館，10 蛇混戰，最後活下來的一隻得 80 coin（每天最多 300）")}
+    ${row((d.hpCoins | 0) > 0, "投籃機", `住宅區馬路邊的兩台投籃機：單人每關 45 秒、要 45 分才過關，總分 ÷ 2 ＝ coin；也能找學員 PK，三關玩完總分高者得 ${HP_PK_COIN} coin（今天已賺 ${d.hpCoins | 0}/${HP_DAY_CAP}）`)}
     ${row(false, "場館音樂", "住宅區每個場館都有背景音樂（管理員在後台指定、自動循環播放）；畫面左下角的 🔊 可以開關，瀏覽器擋住自動播放時點一下即可")}
   </div>
   <p class="eyebrow" style="margin:18px 0 6px">房子升級一覽</p><div class="g-ladder">${SCENES.map((s, i) => `<div class="g-rung${i === cur ? " now" : i < cur ? " past" : ""}"><span>${i <= cur ? "★" : "☆"}</span><div><b>${esc(s.name)}</b><small style="display:block;margin:3px 0 0">${esc(s.perks)}</small></div><small>${i ? "需「" + esc(RANKS[i * 2 - 1]) + "」" : "初始"}</small></div>`).join("")}</div>

@@ -9,7 +9,7 @@
        第 1 關：籃框固定不動
        第 2 關：籃框左右平移
        第 3 關：籃框上下左右斜移
-   ・單人挑戰：本關要拿到 45 分才能過下一關（過關會倒數 4 秒進下一關），沒達標或打完第 3 關就結算；
+   ・單人挑戰：本關要拿到 NEED 分才能過下一關（過關會倒數 4 秒進下一關），沒達標或打完第 3 關就結算；
        總分 ÷ 2（無條件捨去）＝獲得的 coin（每天上限見 game.js 的 HP_DAY_CAP）。
    ・PK：兩位在線學員各按一次「找學員 PK」就會配對（先按的人等待、後按的人加入），三關都要玩完（不論分數），
        總分高的獲勝、獲得 coin（HP_PK_COIN，平手各拿一半，中途離開視為認輸）。
@@ -24,12 +24,14 @@ import { esc } from "./helpers.js";
 
 /* ───────── 遊戲參數（想調難度就改這裡）─────────
    世界座標（單位自訂）：x＝左右、y＝高度（地板 0）、z＝往籃框的距離（球在 z=0，籃框在 z=ZH）
-   畫面：300×460，用簡單透視投影成 2D */
-const W = 300, H = 460, GRAV = 900, BR = 11;                                           // 畫面大小、重力、球半徑
-const FOC = 400, CX0 = 150, HOR = 44, CAMY = 360, ZH = 300, ZW = 360;                  // 透視：焦距、畫面中線、地平線、鏡頭高度、籃框距離、後牆距離
-const LV_N = 3, LV_SEC = 45, GAP_SEC = 3, CD_SEC = 4, NEED = 45;                       // 關數、每關秒數、PK 關與關之間的空檔、開賽倒數、過關分數
-const TH = 0.87, KP = 7, PMAX = 150, PMIN = 18, KDIR = 1.45, GRABR = 52;               // 出手仰角、力道＝滑動長度×KP、最大滑動長度、最小滑動長度、左右修正（滑向籃框＝飛向籃框）、點球的範圍
-const RW = 23, RR = 3.5, BDW = 46, BDZ = RW + 8, BD_TOP = 50, BD_BOT = 12, NETH = 28;  // 籃框半徑、框緣粗細、籃板半寬／距離／上下緣、球網長度
+   畫面：300×460，用簡單透視投影成 2D
+   【v2 簡化版】球變大、籃框變大、籃框拉近、籃框降低、出手仰角加大（球從上方落下才容易進）
+   參考：基準關卡（籃框 y=130）剛好進球的滑動長度約 94px（力道約 63%），±7px 內都有機會進 */
+const W = 300, H = 460, GRAV = 900, BR = 14;                                           // 畫面大小、重力、球半徑（原 11）
+const FOC = 400, CX0 = 150, HOR = 44, CAMY = 360, ZH = 190, ZW = 250;                  // 透視：焦距、畫面中線、地平線、鏡頭高度、籃框距離（原 300）、後牆距離
+const LV_N = 3, LV_SEC = 45, GAP_SEC = 3, CD_SEC = 4, NEED = 30;                       // 關數、每關秒數、PK 關與關之間的空檔、開賽倒數、過關分數（原 45）
+const TH = 1.15, KP = 6, PMAX = 150, PMIN = 18, KDIR = 1.45, GRABR = 60;               // 出手仰角（原 0.87，加大才會由上往下進框）、力道＝滑動長度×KP、最大滑動長度、最小滑動長度、左右修正、點球的範圍
+const RW = 38, RR = 4, BDW = 62, BDZ = RW + 8, BD_TOP = 60, BD_BOT = 14, NETH = 34;    // 籃框半徑（原 23）、框緣粗細、籃板半寬／距離／上下緣、球網長度
 const BALL0 = { x: 0, y: BR, z: 0 };                                                   // 球的起點（世界座標）
 const LV_NAME = ["籃框固定不動", "籃框左右移動", "籃框上下左右斜移"];
 const EMOJI_FONT = '"Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif';
@@ -38,9 +40,9 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const proj = (x, y, z) => { const s = FOC / (FOC + z); return { x: CX0 + x * s, y: HOR - (y - CAMY) * s, s }; };
 const BS = proj(BALL0.x, BALL0.y, BALL0.z);                                            // 球起點在畫面上的位置
 /* 第 lv 關（0‥2）、這一關已過 lt 秒時，籃框中心的位置：x＝左右、y＝高度（z 固定是 ZH） */
-export const hoopAt = (lv, lt) => lv === 0 ? { x: 0, y: 190 }
-  : lv === 1 ? { x: 90 * Math.sin(lt * 1.15), y: 190 }
-  : { x: 90 * Math.sin(lt * 1.2), y: 188 + 32 * Math.sin(lt * 0.85 + 1) };
+export const hoopAt = (lv, lt) => lv === 0 ? { x: 0, y: 130 }
+  : lv === 1 ? { x: 80 * Math.sin(lt * 1.0), y: 130 }
+  : { x: 80 * Math.sin(lt * 1.1), y: 130 + 22 * Math.sin(lt * 0.8 + 1) };
 
 let cssDone = false;
 function injectCss() {
@@ -239,7 +241,7 @@ export function createHoops(ctx) {
   const newBall = (now, ready) => ({ x: BALL0.x, y: BALL0.y, z: BALL0.z, vx: 0, vy: 0, vz: 0, py: BALL0.y, fly: false, rot: 0, touched: false, scored: false, t0: 0, floorT: 0, ready: !!ready, readyAt: now + 450 });
   function addScore(pts, touched, h, now) {
     gm.total += pts; gm.lp += pts; if (touched) gm.bank++; else gm.swish++; scoreT = now;
-    const p = proj(h.x, h.y + 46, ZH);
+    const p = proj(h.x, h.y + 56, ZH);
     fx.push({ x: p.x, y: p.y, t0: now, txt: touched ? "+1" : "+2 空心！", col: touched ? "#ffffff" : "#ffd24a" });
   }
   function step(h, dt, now) {
@@ -260,7 +262,7 @@ export function createHoops(ctx) {
     if (b.vz > 0 && b.z + BR > bz && b.z - BR < bz + 4 && Math.abs(b.x - h.x) < BDW && b.y > h.y - BD_BOT && b.y < h.y + BD_TOP) { b.z = bz - BR; b.vz = -b.vz * 0.55; b.vy *= 0.94; b.touched = true; }
     if (b.vz > 0 && b.z + BR > ZW) { b.z = ZW - BR; b.vz = -b.vz * 0.4; }                       // 後牆
     if (b.y < BR && b.vy < 0) { b.y = BR; b.vy *= -0.5; b.vx *= 0.82; b.vz *= 0.82; if (!b.floorT) b.floorT = now; }
-    if (!b.scored && b.py >= h.y && b.y < h.y && b.vy < 0 && Math.hypot(b.x - h.x, b.z - ZH) < RW - 2) {   // 由上往下穿過籃框＝進球
+    if (!b.scored && b.py >= h.y && b.y < h.y && b.vy < 0 && Math.hypot(b.x - h.x, b.z - ZH) < RW) {   // 由上往下穿過籃框＝進球
       b.scored = true; addScore(b.touched ? 1 : 2, b.touched, h, now); b.vx *= 0.3; b.vz *= 0.3; b.vy *= 0.65;
     }
   }
@@ -314,7 +316,7 @@ export function createHoops(ctx) {
     const bz = ZH + BDZ, a = proj(h.x - BDW, h.y + BD_TOP, bz), c = proj(h.x + BDW, h.y - BD_BOT, bz);
     g.fillStyle = "#e9eef7"; g.fillRect(a.x, a.y, c.x - a.x, c.y - a.y);
     g.strokeStyle = "#9fb0c8"; g.lineWidth = 1.5; g.strokeRect(a.x, a.y, c.x - a.x, c.y - a.y);
-    const a2 = proj(h.x - 15, h.y + 26, bz), c2 = proj(h.x + 15, h.y + 2, bz);
+    const a2 = proj(h.x - 22, h.y + 34, bz), c2 = proj(h.x + 22, h.y + 4, bz);
     g.strokeStyle = "#c63b2b"; g.lineWidth = 2; g.strokeRect(a2.x, a2.y, c2.x - a2.x, c2.y - a2.y);
     const r0 = proj(h.x, h.y, ZH + RW), r1 = proj(h.x, h.y, bz);
     g.strokeStyle = "#ff6a00"; g.lineWidth = 3; g.beginPath(); g.moveTo(r0.x, r0.y); g.lineTo(r1.x, r1.y); g.stroke();
@@ -339,10 +341,10 @@ export function createHoops(ctx) {
     for (let x = -600; x <= 600; x += 60) { const a = proj(x, 0, -54), c = proj(x, 0, ZW); g.moveTo(a.x, a.y); g.lineTo(c.x, c.y); }
     for (let z = 0; z < ZW; z += 45) { const a = proj(-600, 0, z), c = proj(600, 0, z); g.moveTo(a.x, a.y); g.lineTo(c.x, c.y); }
     g.stroke();
-    const l = [proj(-75, 0, 130), proj(75, 0, 130), proj(75, 0, ZW), proj(-75, 0, ZW)];                // 籃下的油漆區
+    const l = [proj(-90, 0, 90), proj(90, 0, 90), proj(90, 0, ZW), proj(-90, 0, ZW)];                  // 籃下的油漆區
     g.fillStyle = "rgba(200,70,50,.28)"; g.beginPath(); l.forEach((p, i) => i ? g.lineTo(p.x, p.y) : g.moveTo(p.x, p.y)); g.closePath(); g.fill();
     g.strokeStyle = "rgba(255,255,255,.5)"; g.lineWidth = 1.5; g.stroke();
-    g.fillStyle = "rgba(255,255,255,.22)"; g.beginPath(); g.ellipse(BS.x, proj(0, 0, 0).y, 20, 5, 0, 0, 6.2832); g.fill();   // 球的站位
+    g.fillStyle = "rgba(255,255,255,.22)"; g.beginPath(); g.ellipse(BS.x, proj(0, 0, 0).y, 24, 6, 0, 0, 6.2832); g.fill();   // 球的站位
     g.fillStyle = "#cfd6e4"; g.fillRect(0, yW - 2, W, 3);
   }
   function draw(P, now, h) {
@@ -354,10 +356,10 @@ export function createHoops(ctx) {
     g.fillStyle = "rgba(0,0,0,.28)"; g.beginPath(); g.ellipse(sh.x, sh.y, shr * 1.1, shr * 0.35, 0, 0, 6.2832); g.fill();   // 球的影子
     const ha = proj(0, 0, ZH).s, behind = b.z > ZH - RW * 0.6, ba = b.ready || b.fly ? 1 : 0.35;
     drawBoard(h);
-    g.strokeStyle = "#ff8a2a"; g.lineCap = "round"; g.lineWidth = 5.5 * ha; rimArc(h.x, h.y, 0, Math.PI);          // 籃框後半圈
+    g.strokeStyle = "#ff8a2a"; g.lineCap = "round"; g.lineWidth = 6.5 * ha; rimArc(h.x, h.y, 0, Math.PI);          // 籃框後半圈
     if (behind) drawBallAt(b, ba);
     drawNet(h, now);
-    g.strokeStyle = "#ff8a2a"; g.lineCap = "round"; g.lineWidth = 5.5 * ha; rimArc(h.x, h.y, Math.PI, 6.2832);      // 籃框前半圈
+    g.strokeStyle = "#ff8a2a"; g.lineCap = "round"; g.lineWidth = 6.5 * ha; rimArc(h.x, h.y, Math.PI, 6.2832);      // 籃框前半圈
     if (!behind) drawBallAt(b, ba);
     // 瞄準：力道圈、手指拉線、預測軌跡
     if (aim && ball && !ball.fly) {
@@ -369,13 +371,13 @@ export function createHoops(ctx) {
         g.fillStyle = "rgba(255,255,255,.4)"; g.beginPath(); g.arc(BS.x + dx * k, BS.y + dy * k, 6, 0, 6.2832); g.fill();
         if (ok) {
           g.fillStyle = "#ffffff";
-          for (let t = 0.04; t < 1.0; t += 0.04) {
+          for (let t = 0.04; t < 1.3; t += 0.04) {
             const wx = l.vx * t, wy = BALL0.y + l.vy * t - 0.5 * GRAV * t * t, wz = l.vz * t; if (wy < 0 || wz > ZW) break;
-            const p = proj(wx, wy, wz); g.globalAlpha = 1 - t / 1.1; g.beginPath(); g.arc(p.x, p.y, Math.max(1.2, 2.6 * p.s), 0, 6.2832); g.fill();
+            const p = proj(wx, wy, wz); g.globalAlpha = Math.max(0.1, 1 - t / 1.4); g.beginPath(); g.arc(p.x, p.y, Math.max(1.4, 3 * p.s), 0, 6.2832); g.fill();
           }
           g.globalAlpha = 1;
         }
-        g.fillStyle = "#ffe08a"; g.font = `800 12px ${EMOJI_FONT}`; g.textAlign = "left"; g.fillText(Math.round(fr * 100) + "%", BS.x + 20, BS.y + 26);
+        g.fillStyle = "#ffe08a"; g.font = `800 12px ${EMOJI_FONT}`; g.textAlign = "left"; g.fillText(Math.round(fr * 100) + "%", BS.x + 24, BS.y + 26);
       }
     }
     fx = fx.filter(e => now - e.t0 < 900);

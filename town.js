@@ -899,7 +899,7 @@ export function createTown(o) {
     pavO += ((inVenue ? 0 : inPav ? 0.15 : 0.95) - pavO) * 0.18; if (pavMat) pavMat.opacity = pavO;
     manageLots(t, 2);
     // 我的角色
-    const L = o.look(), l2 = L.fur ? L : { ...L, fur: { color: L.skin.color } }, lk = [l2.skin.id, l2.fur?.id, l2.hair?.id, l2.outfit.id, l2.acc?.id].join("|");
+    const L = o.look(), l2 = L.fur ? L : { ...L, fur: { color: L.skin.color } }, lk = [l2.skin.id, l2.fur?.id, l2.hair?.id, l2.outfit.id, l2.acc?.id, l2.wings?.id].join("|");
     if (lk !== myKey) { if (myRig) { scene.remove(myRig.root); free3(myRig.root); } myRig = buildCat(l2); myRig.root.scale.setScalar(CAT_S); myKey = lk; scene.add(myRig.root); }
     if (drv) rideCat(myRig, drv.c.id, drv.x, drv.y, drv.h, drv.lift, bump, t, ev);
     else {

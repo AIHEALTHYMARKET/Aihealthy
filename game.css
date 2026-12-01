@@ -115,3 +115,21 @@ html[data-theme="dark"] .g-task>span{background:#243249}
 .g-music.tap{background:linear-gradient(135deg,#ffe03a,#f0a800);color:#3a2600;border-color:#fff;font-size:12px;animation:gmp 1.4s infinite}
 @keyframes gmp{50%{transform:scale(1.07)}}
 @media(max-width:760px){.g-music{bottom:108px}}
+
+/* 住宅區聊天室（chat.js）：左下角，在音樂鈕上方 */
+.g-chat{position:absolute;left:6px;bottom:150px;z-index:4;width:min(66%,260px);display:flex;flex-direction:column;align-items:flex-start;gap:5px;pointer-events:none}
+.g-chat-log{width:100%;max-height:132px;overflow-y:auto;display:flex;flex-direction:column;gap:3px;scrollbar-width:none;pointer-events:none}
+.g-chat-log::-webkit-scrollbar{display:none}
+.g-cl{background:#000a;color:#fff;font-size:12px;line-height:1.4;padding:4px 9px;border-radius:12px;word-break:break-word;align-self:flex-start;max-width:100%}
+.g-cl b{color:#9fd3ff;font-weight:800}
+.g-cl.me b{color:#ffd95a}
+.g-chat:not(.open) .g-cl.old{display:none}
+.g-chat.open .g-chat-log{pointer-events:auto;background:#10182799;border-radius:12px;padding:4px}
+.g-chat-row{display:none;width:100%;gap:6px;pointer-events:auto}
+.g-chat.open .g-chat-row{display:flex}
+.g-chat-row input{flex:1;min-width:0;border:1px solid #ffffff44;background:#101827ee;color:#fff;border-radius:18px;padding:8px 12px;font-size:16px;outline:none}
+.g-chat-send{border:0;background:linear-gradient(135deg,#d8bd80,#b78d49);color:#172235;border-radius:18px;padding:0 14px;font-size:13px;font-weight:800;flex-shrink:0}
+.g-chat-btn{pointer-events:auto;width:36px;height:36px;border-radius:50%;border:1px solid #ffffff44;background:#000a;color:#fff;font-size:16px;line-height:1;display:grid;place-items:center;padding:0;position:relative}
+.g-chat-btn.ping:after{content:"";position:absolute;right:1px;top:1px;width:9px;height:9px;border-radius:50%;background:#ff5a5a;border:1.5px solid #fff}
+.in-venue .g-chat{display:none}
+@media(max-width:760px){.g-chat{bottom:154px}}

@@ -230,7 +230,7 @@ export function createTown(o) {
   const pinV = (x, z) => !curV || (Math.abs(x - curV.cx) < curV.hw + 8 && Math.abs(z - curV.cz) < curV.hd + 8);
   function hideOutdoors() {
     hid.forEach(m => { m.visible = true; }); hid = [];
-    const gs = [courtG, fruG, npcG, cinG, snkG];
+    const gs = [courtG, fruG, npcG, cinG, snkG, hoopG];
     if (!curV) { gs.forEach(g => { if (g) g.visible = true; }); if (pavWalls) pavWalls.visible = false; if (pavScr) pavScr.visible = true; return; }
     if (worldG) worldG.children.forEach(ch => { if (ch.visible && ch !== curV.keep && !ch.userData.keep) { ch.visible = false; hid.push(ch); } });
     gs.forEach(g => { if (g) g.visible = g === curV.group; });
@@ -574,6 +574,13 @@ export function createTown(o) {
       snkReg.markers.forEach(a => addMarker(...a));
       snkReg.labels.forEach(([t, x, y, z]) => houseLabels.push({ el: mkLabel(t, "obj"), x, y, z }));
     }
+    /* 投籃機：同上 */
+    if (hoops) {
+      hpReg.solids.forEach(r => solids.push(r));
+      hpReg.proxies.forEach(a => proxy(...a));
+      hpReg.markers.forEach(a => addMarker(...a));
+      hpReg.labels.forEach(([t, x, y, z]) => houseLabels.push({ el: mkLabel(t, "obj"), x, y, z }));
+    }
 
     /* 住戶的庭院位置（沿著曲線街道，兩側交錯），以及停在路邊的車 */
     H.forEach((h, i) => {
@@ -617,7 +624,7 @@ export function createTown(o) {
     if (drv) { const nc = mineCars.find(cc => cc.idx === drv.c.idx && cc.id === drv.c.id); if (nc) drv.c = nc; else drv = null; }
     if (myAway) { const nc = mineCars.find(cc => cc.idx === myAway.c.idx && cc.id === myAway.c.id); if (nc) myAway.c = nc; else myAway = null; }
     solids.forEach(markAA);
-    inter = [doorOb, ...seats, screenOb, ...fishSpots, stallOb, ...mineCars.map(cc => cc.ob), court && court.ob, fruity && fruity.ob, npc && npc.ob, cinema && cinema.ob, ...(cinema ? cinema.seats : []), snake && snake.ob].filter(Boolean);
+    inter = [doorOb, ...seats, screenOb, ...fishSpots, stallOb, ...mineCars.map(cc => cc.ob), court && court.ob, fruity && fruity.ob, npc && npc.ob, cinema && cinema.ob, ...(cinema ? cinema.seats : []), snake && snake.ob, ...(hoops ? hoops.obs : [])].filter(Boolean);
     if (!doorOb) doorOb = { home: 1, sx: PLAZA.x, sy: PLAZA.y + 70, fx: PLAZA.x, fz: PLAZA.y + 70 };
     if (!drv && blocked(pos.x, pos.y)) pos = { x: doorOb.sx, y: doorOb.sy };
     path = []; near = null; prompt();
@@ -644,6 +651,7 @@ export function createTown(o) {
     fs.phase = "wait"; fs.biteAt = performance.now() + 2000 + Math.random() * 4500; prompt();
   }
   function info(b) {
+    if (b.hoop) return hoops ? hoops.info(b) : null;
     if (b.court) return court ? court.info(b) : null;
     if (b.fruity) return fruity ? fruity.info(b) : null;
     if (b.npc) return npc ? npc.info(b) : null;
@@ -1053,6 +1061,16 @@ export function createTown(o) {
     label: (...a) => snkReg.labels.push(a),
     getPos: () => pos, note: m => o.note(m),
     award: (n, why) => o.award(n, why)
+  });
+   
+  /* 建立投籃機（只建立一次；沒有 o.hoops 時 createHoops 回傳 null） */
+  hoopG = new THREE.Group(); scene.add(hoopG);
+  hoops = createHoops({
+    api: o.hoops, root: hoopG, solids: hpReg.solids, uiRoot: root, mach: HOOP_MACH,
+    proxy: (...a) => hpReg.proxies.push(a),
+    addMarker: (...a) => hpReg.markers.push(a),
+    label: (...a) => hpReg.labels.push(a),
+    getPos: () => pos, note: m => o.note(m)
   });
 
   /* 建立場館音樂（只建立一次；沒有 o.music 時 createMusic 回傳 null，整個功能不啟用）。左下角 #gMusic 是開關按鈕。 */

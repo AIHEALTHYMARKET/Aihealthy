@@ -2,25 +2,55 @@ import { createPickle } from "./pickle.js";
 import { doc, getDoc, setDoc, addDoc, updateDoc, deleteDoc, collection, getDocs, query, where, serverTimestamp, increment, onSnapshot, writeBatch, getFirestore } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
 import { createWorld, drawChar, drawPlant, drawCarPreview, PLANTS, PLANT_BY, SLOTS, PLOT_COUNT, CARS, CAR_BY } from "./world.js";
+import { HOUSE } from "./houses.js";
 import { createTown } from "./town.js";
 import { weatherLabel } from "./weather.js";
 import { parseCinemaLink } from "./cinema.js";
 import { parseMusicLink, musicTitleOf, MUSIC_ZONES, MUSIC_ZONE_KEYS } from "./music.js";
 
 /* ═════════ 設定（可自行調整）═════════ */
-// 安麗獎銜：順序即等級（0＝尚未取得獎銜）。請依實際制度增減。
-export const RANKS = ["新夥伴", "銀牌製作人", "銀牌", "紅寶石", "珍珠", "藍寶石", "翡翠", "鑽石", "執行鑽石", "雙鑽石", "三鑽石", "皇冠", "皇冠大使"];
-// 每 2 個獎銜升一級房子（新夥伴 = 0）
-const sceneOf = r => r <= 0 ? 0 : Math.ceil(r / 2);
-const SCENES = [
-  { name: "溫馨小木屋", perks: "木板屋頂・1 個車位・花圃 6 格", wall: "#9aa5b4", floor: "#8e6e4c", floor2: "#9c7a56", accent: "#e8c15a", desk: "#a8b0bd", deskD: "#8b94a3" },
-  { name: "舒適小屋", perks: "紅瓦屋頂＋煙囪・花圃 8 格", wall: "#e8dcc4", floor: "#9c7a56", floor2: "#8e6e4c", accent: "#c9a45e", desk: "#b98a5a", deskD: "#8f6a42" },
-  { name: "精緻住宅", perks: "石板屋頂・沙發地毯・路燈・花圃 10 格", wall: "#dfe7f1", floor: "#7a8aa3", floor2: "#6e7d95", accent: "#5aa0e0", desk: "#c79a68", deskD: "#9c7448" },
-  { name: "城市別墅", perks: "雙煙囪磚紅屋頂・客廳電視・噴泉・第 2 個車位・花圃 12 格", wall: "#c9b79a", floor: "#6b4a35", floor2: "#5f4230", accent: "#d9a441", desk: "#7a4e32", deskD: "#5a3822" },
-  { name: "泳池豪宅", perks: "現代平頂雙層玻璃屋・游泳池・鋼琴・棕櫚樹・花圃 14 格", wall: "#7f93b3", floor: "#2f3b55", floor2: "#2a354d", accent: "#7fd3ff", desk: "#3a4560", deskD: "#2a3348" },
-  { name: "花園莊園", perks: "銅綠屋頂＋塔樓・大泳池・水族箱・三層噴泉・花圃 16 格", wall: "#cfe8e0", floor: "#7cae8f", floor2: "#6fa083", accent: "#f2d06b", desk: "#d8b98a", deskD: "#b3935f" },
-  { name: "皇冠宮殿", perks: "金頂紅瓦＋黃金圓頂與四角金塔・黃金雕像・花圃 18 格", wall: "#e9d5a0", floor: "#7a1f2f", floor2: "#6c1a29", accent: "#f6d365", desk: "#5c2a1e", deskD: "#3f1c13" }
+// 獎銜：順序即等級（0＝新夥伴）。【新】共 16 級，一個獎銜對應一級房子（與 houses.js 的 HOUSE 一一對應）
+export const RANKS = ["新夥伴", "3%", "6%", "9%", "12%", "15%銅章", "18%", "銀章", "金章", "白金", "創辦人白金", "藍寶石", "翡翠", "鑽石💎", "創辦人鑽石", "執行鑽石EDC"];
+// 一個獎銜一級房子（獎銜索引＝房子等級）
+const sceneOf = r => Math.max(0, Math.min(HOUSE.length - 1, r | 0));
+// 每級房子的特色說明（外觀與規格由 houses.js 決定）
+const PERKS = [
+  "迷你木屋・1 個車位・花圃 6 格",
+  "木板屋・1 個車位・花圃 6 格",
+  "單層小屋・紅瓦屋頂＋煙囪・花圃 8 格",
+  "兩層樓小屋・花圃 8 格",
+  "單層小洋房・游泳池・第 2 個車位・花圃 10 格",
+  "雙層小洋房・游泳池＋噴泉・花圃 10 格",
+  "全玻璃雙層洋房・泳池＋噴泉・花圃 12 格",
+  "雙層花園莊園・泳池・噴泉・中式涼亭・花圃 12 格",
+  "莊園＋兒童遊樂區・泳池・噴泉・中式涼亭・花圃 14 格",
+  "中式大宮廷四合院・黃金雕像・寶石中庭・花圃 14 格",
+  "白金宮廷・更大更高・中庭一層寶塔・花圃 16 格",
+  "藍寶石宮廷・三層樓・中庭二層寶塔・花圃 16 格",
+  "翡翠宮廷・三層樓・中庭三層寶塔・花圃 18 格",
+  "鑽石水晶宮・三層樓・水晶藍白屋頂・花圃 18 格",
+  "創辦人皇宮・四層樓・中庭四層寶塔・花圃 18 格",
+  "至尊皇宮・四層樓・黃金屋頂・中庭五層寶塔・花圃 18 格"
 ];
+const THEMES = [
+  { wall: "#9aa5b4", floor: "#8e6e4c", floor2: "#9c7a56", accent: "#e8c15a", desk: "#a8b0bd", deskD: "#8b94a3" },
+  { wall: "#a8997f", floor: "#8e6e4c", floor2: "#9c7a56", accent: "#d9b25a", desk: "#b0875a", deskD: "#8f6a42" },
+  { wall: "#e8dcc4", floor: "#9c7a56", floor2: "#8e6e4c", accent: "#c9a45e", desk: "#b98a5a", deskD: "#8f6a42" },
+  { wall: "#d9c7a8", floor: "#9c7a56", floor2: "#8e6e4c", accent: "#c9a45e", desk: "#b98a5a", deskD: "#8f6a42" },
+  { wall: "#dfe7f1", floor: "#7a8aa3", floor2: "#6e7d95", accent: "#5aa0e0", desk: "#c79a68", deskD: "#9c7448" },
+  { wall: "#c9b79a", floor: "#6b4a35", floor2: "#5f4230", accent: "#d9a441", desk: "#7a4e32", deskD: "#5a3822" },
+  { wall: "#7f93b3", floor: "#2f3b55", floor2: "#2a354d", accent: "#7fd3ff", desk: "#3a4560", deskD: "#2a3348" },
+  { wall: "#cfe8e0", floor: "#7cae8f", floor2: "#6fa083", accent: "#f2d06b", desk: "#d8b98a", deskD: "#b3935f" },
+  { wall: "#d6ebd8", floor: "#6fa083", floor2: "#639378", accent: "#f2d06b", desk: "#d8b98a", deskD: "#b3935f" },
+  { wall: "#e9d5a0", floor: "#7a1f2f", floor2: "#6c1a29", accent: "#f6d365", desk: "#5c2a1e", deskD: "#3f1c13" },
+  { wall: "#f1e6c2", floor: "#8a2a3a", floor2: "#7a2432", accent: "#f0c850", desk: "#5c2a1e", deskD: "#3f1c13" },
+  { wall: "#cfdcf5", floor: "#1f3a7a", floor2: "#1a3270", accent: "#6fa0ff", desk: "#2a4a8a", deskD: "#1c3466" },
+  { wall: "#cdeede", floor: "#1f6b52", floor2: "#1a5f48", accent: "#5fe0b0", desk: "#2a7a60", deskD: "#1d5a47" },
+  { wall: "#eef6ff", floor: "#4a5f86", floor2: "#425579", accent: "#9fe0ff", desk: "#8aa0c8", deskD: "#6b80a8" },
+  { wall: "#f7f3e4", floor: "#6c1a29", floor2: "#5f1624", accent: "#f6d365", desk: "#5c2a1e", deskD: "#3f1c13" },
+  { wall: "#fff3c8", floor: "#5a1020", floor2: "#4e0d1b", accent: "#ffd24a", desk: "#4a1f14", deskD: "#33140c" }
+];
+const SCENES = HOUSE.map((h, i) => ({ name: h.name, perks: PERKS[i] || "", ...THEMES[Math.min(i, THEMES.length - 1)] }));
 
 // 花園：水桶最多 50 滴，每 3 小時補滿（即每 3.6 分鐘 1 滴）
 const WATER_MAX = 50, DROP_MS = 3 * 3600 * 1000 / WATER_MAX;
@@ -40,19 +70,19 @@ const A = (id, name, kind, price, minRank = 0) => ({ id, slot: "accessory", name
 const W = (id, name) => ({ id, slot: "wings", name, price: 0, minRank: 99, quest: true });   // 翅膀：只能靠跟進任務解鎖
 export const ITEMS = [
   S("skin_1", "奶油米", "#f3dcb4", 0), S("skin_2", "橘色", "#f5a04a", 0), S("skin_3", "灰藍", "#a9b5c6", 0), S("skin_4", "巧克力", "#8a6a5a", 0), S("skin_5", "雪白", "#fbf6ee", 0),
-  S("skin_m", "薄荷綠", "#9fe3c0", 150), S("skin_l", "薰衣草紫", "#c9b6f0", 150), S("skin_p", "蜜桃粉", "#ffb7c8", 150), S("skin_s", "天空藍", "#8fd0ff", 150), S("skin_g", "黃金色", "#e6c35c", 600, 7),
+  S("skin_m", "薄荷綠", "#9fe3c0", 150), S("skin_l", "薰衣草紫", "#c9b6f0", 150), S("skin_p", "蜜桃粉", "#ffb7c8", 150), S("skin_s", "天空藍", "#8fd0ff", 150), S("skin_g", "黃金色", "#e6c35c", 600, 13),
   B("breed_tabby", "虎斑貓", "tabby", 0), B("breed_lihua", "狸花貓", "lihua", 60), B("breed_british", "英國短毛貓", "british", 100), B("breed_calico", "三花貓", "calico", 120),
   B("breed_siamese", "暹羅貓", "siamese", 150), B("breed_fold", "蘇格蘭摺耳貓", "fold", 150), B("breed_ragdoll", "布偶貓", "ragdoll", 200), B("breed_persian", "波斯貓", "persian", 250, 2),
-  B("breed_bengal", "孟加拉豹貓", "bengal", 300, 3), B("breed_maine", "緬因貓", "maine", 350, 5), B("breed_sphynx", "無毛貓", "sphynx", 400, 7),
+  B("breed_bengal", "孟加拉豹貓", "bengal", 300, 3), B("breed_maine", "緬因貓", "maine", 350, 5), B("breed_sphynx", "無毛貓", "sphynx", 400, 9),
   H("hair_sb", "黑短髮", "short", "#1f1a17", 0), H("hair_st", "咖啡短髮", "short", "#6b4426", 40), H("hair_bb", "黑鮑伯", "bob", "#1f1a17", 80), H("hair_lb", "黑長髮", "long", "#1f1a17", 100),
   H("hair_lt", "栗色長髮", "long", "#7a4a2a", 100), H("hair_yb", "金色刺蝟頭", "spiky", "#e8c15a", 120), H("hair_cr", "紅捲髮", "curly", "#b5442c", 150), H("hair_bp", "粉色丸子頭", "bun", "#f08ab0", 160),
   H("hair_mb", "藍色莫霍克", "mohawk", "#3aa0ff", 200), H("hair_bs", "銀色鮑伯", "bob", "#c8d0dc", 250), H("hair_lg", "金色長髮", "long", "#f0d27a", 300, 3),
   O("outfit_tee", "白T恤", "tee", "#f4f4f4", "#ddd", 0), O("outfit_hd", "灰色帽T", "hoodie", "#7d8798", "#5f6978", 80), O("outfit_sh", "藍襯衫", "shirt", "#6fa8e0", "#fff", 100),
   O("outfit_su", "海軍藍西裝", "suit", "#1e2c4a", "#c23b3b", 200), O("outfit_dr", "粉色洋裝", "dress", "#f2a3c0", "#fff", 150), O("outfit_hb", "珊瑚韓風上衣", "hanbok", "#f08a7a", "#3b5fae", 180),
   O("outfit_lc", "白袍", "lab", "#fafafa", "#6fa8e0", 220), O("outfit_bl", "酒紅西裝外套", "suit", "#7a1f3a", "#f4f4f4", 300),
-  O("outfit_sv", "銀牌西裝", "suit", "#aeb6c4", "#2b3345", 350, 2), O("outfit_bs", "寶石藍禮服", "dress", "#2a5fd0", "#f6d365", 500, 5), O("outfit_dm", "鑽石白禮服", "suit", "#f2f8ff", "#7fd3ff", 700, 7), O("outfit_cr", "皇冠金袍", "robe", "#f0c24a", "#a3162f", 1200, 11),
+  O("outfit_sv", "銀牌西裝", "suit", "#aeb6c4", "#2b3345", 350, 7), O("outfit_bs", "寶石藍禮服", "dress", "#2a5fd0", "#f6d365", 500, 11), O("outfit_dm", "鑽石白禮服", "suit", "#f2f8ff", "#7fd3ff", 700, 13), O("outfit_cr", "皇冠金袍", "robe", "#f0c24a", "#a3162f", 1200, 15),
   A("acc_gl", "圓框眼鏡", "glasses", 60), A("acc_hp", "耳機", "phones", 120), A("acc_cap", "紅色棒球帽", "cap", 90), A("acc_bow", "蝴蝶結", "bow", 70), A("acc_bd", "金色徽章", "badge", 100),
-  A("acc_halo", "鑽石光環", "halo", 400, 7), A("acc_crn", "皇冠", "crown", 800, 11),
+  A("acc_halo", "鑽石光環", "halo", 400, 13), A("acc_crn", "皇冠", "crown", 800, 15),
   W("wing_glow", "發光的翅膀")
 ];
 const byId = Object.fromEntries(ITEMS.map(i => [i.id, i]));
@@ -111,8 +141,8 @@ function ask(msg) {
 const needsApproval = c => c.type === "nutrition" || !!c.requiresApproval;
 const allowed = c => admin || !needsApproval(c) || access[c.id] === "approved";
 
-// 車位：房子升到「城市別墅」（等級 3）起有 2 個車位
-const carCap = () => sceneOf(rank) >= 3 ? 2 : 1;
+// 車位：依房子規格（houses.js 的 cars）：單層小洋房（12%）起有 2 個車位
+const carCap = () => (HOUSE[sceneOf(rank)] || HOUSE[0]).cars || 1;
 const parkedIds = () => state ? (state.equipped.cars || []).filter(id => CAR_BY[id] && state.owned.includes(id)).slice(0, carCap()) : [];
 
 /* ═════════ 讀取／存檔 ═════════ */
@@ -311,7 +341,7 @@ const musicApi = { tracks: () => musicTracks, reload: loadMusic };
    ・每天自動輪流挑 DAILY_N 個給學員；已 100% 完成的單元不會挑到；挑出的 id 存在 state.day.dq，當天不再變。
    ・單元「學完 ＋ 筆記超過 NOTE_MIN 字」才算完成；全部完成 → state.day.dqAll＝true → 當天遊戲無限玩。
    ・舊筆記字數夠也算（讀取時會讀取所有筆記）。
-   ・【新】跟進網站任務（名單內學員）也列在每日任務裡，每項 500 coin；「遊戲無限玩」仍只看學習任務。 */
+   ・跟進網站任務（名單內學員）也列在每日任務裡，每項 500 coin；「遊戲無限玩」仍只看學習任務。 */
 const noteOk = id => (noteLen[id] | 0) > NOTE_MIN;
 const taskDone = id => !!progDone[id] && noteOk(id);
 const catName = id => cats.find(c => c.id === id)?.name || "未分類";
@@ -548,7 +578,7 @@ function ingest(id, d, live) {
   const me = id === user?.uid, prev = resMap.get(id);
   const cars = me ? parkedIds() : (Array.isArray(d.cars) ? d.cars.filter(c => CAR_BY[c]).slice(0, 2) : []);
   const nh = me ? { uid: id, name: user.displayName || "我", tier: sceneOf(rank), deco: state?.deco | 0, cars, joined: d.joined || prev?.joined || 0 }
-    : { uid: id, name: d.name || "住戶", tier: d.tier | 0, deco: d.deco | 0, cars, joined: d.joined || 0 };
+    : { uid: id, name: d.name || "住戶", tier: sceneOf(d.tier | 0), deco: d.deco | 0, cars, joined: d.joined || 0 };
   if (!prev || prev.tier !== nh.tier || prev.deco !== nh.deco || prev.name !== nh.name || prev.joined !== nh.joined || (prev.cars || []).join() !== cars.join()) houseVer++;
   resMap.set(id, nh);
   if (me) return;
@@ -767,7 +797,7 @@ async function pick(it) {
 /* ═════════ 車庫：用 coin 買車，停進車位（在戶外可以上車開走）═════════ */
 function paintCars() {
   const parked = parkedIds();
-  $("gBody").innerHTML = `<p class="form-hint">車子會停在房子右邊的停車位（目前 ${parked.length}/${carCap()} 個車位；房子升到「城市別墅」會多一個車位）。點已擁有的車可停放／收起。走到停車位的車旁，按「上車開走」就能開著車在戶外跑；開車時點地面前往、按「下車」停在原地。</p><div class="g-grid">${CARS.map(c => {
+  $("gBody").innerHTML = `<p class="form-hint">車子會停在房子右邊的停車位（目前 ${parked.length}/${carCap()} 個車位；房子升到「${esc(HOUSE[4].name)}」（${esc(RANKS[4])}）會多一個車位）。點已擁有的車可停放／收起。走到停車位的車旁，按「上車開走」就能開著車在戶外跑；開車時點地面前往、按「下車」停在原地。</p><div class="g-grid">${CARS.map(c => {
     const own = state.owned.includes(c.id), on = parked.includes(c.id), locked = !own && c.minRank > rank;
     const sub = on ? "停放中" : own ? "已擁有" : locked ? "需「" + RANKS[c.minRank] + "」" : c.price + " coin";
     return `<button class="g-item${on ? " on" : ""}${locked ? " locked" : ""}" data-car="${c.id}"><canvas class="cv-car" data-cv="${c.id}" width="192" height="108"></canvas><b>${esc(c.name)}</b><small>${esc(sub)}</small></button>`;
@@ -843,7 +873,7 @@ function paintTasks() {
     ${row((d.hpCoins | 0) > 0, "投籃機", `住宅區馬路邊的兩台投籃機：單人每關 45 秒、要 45 分才過關，總分 ÷ 2 ＝ coin；也能找學員 PK，三關玩完總分高者得 ${HP_PK_COIN} coin（今天已賺 ${d.hpCoins | 0}/${HP_DAY_CAP}）`)}
     ${row(false, "場館音樂", "住宅區每個場館都有背景音樂（管理員在後台指定、自動循環播放）；畫面左下角的 🔊 可以開關，瀏覽器擋住自動播放時點一下即可")}
   </div>
-  <p class="eyebrow" style="margin:18px 0 6px">房子升級一覽</p><div class="g-ladder">${SCENES.map((s, i) => `<div class="g-rung${i === cur ? " now" : i < cur ? " past" : ""}"><span>${i <= cur ? "★" : "☆"}</span><div><b>${esc(s.name)}</b><small style="display:block;margin:3px 0 0">${esc(s.perks)}</small></div><small>${i ? "需「" + esc(RANKS[i * 2 - 1]) + "」" : "初始"}</small></div>`).join("")}</div>
+  <p class="eyebrow" style="margin:18px 0 6px">房子升級一覽（每晉升一個獎銜升一級）</p><div class="g-ladder">${SCENES.map((s, i) => `<div class="g-rung${i === cur ? " now" : i < cur ? " past" : ""}"><span>${i <= cur ? "★" : "☆"}</span><div><b>${esc(s.name)}</b><small style="display:block;margin:3px 0 0">${esc(s.perks)}</small></div><small>${i ? "需「" + esc(RANKS[i]) + "」" : "初始"}</small></div>`).join("")}</div>
   <p class="eyebrow" style="margin:18px 0 6px">獎銜</p><div class="g-ladder">${RANKS.map((n, i) => `<div class="g-rung${i === rank ? " now" : i < rank ? " past" : ""}"><span>${i <= rank ? "★" : "☆"}</span><b>${esc(n)}</b><small>${i ? "晉升獎勵 " + 100 * i + " coin" : ""}</small></div>`).join("")}</div>
   <p class="form-hint">獎銜由管理員依實際達成狀況設定，設定後重新整理（↻）即會升級房子並發放晉升 coin。</p>`;
 }
@@ -867,7 +897,7 @@ export async function renderAdmin() {
     const whenMs = ms => new Date(ms).toLocaleString("zh-TW", { hour12: false });
     const nowMs = Date.now() + clockOff;
     const rankOpts = sel => RANKS.map((n, i) => `<option value="${i}" ${i === sel ? "selected" : ""}>${esc(n)}</option>`).join("");
-    const slotLabel = s => s.label + (s.minTier ? `（${SCENES[s.minTier].name}起）` : "");
+    const slotLabel = s => s.label + (s.minTier ? `（${SCENES[s.minTier]?.name || ""}起）` : "");
     const showState = s => { const end = s.dur > 0 ? s.start + s.dur * 60000 : null; return s.start > nowMs ? "⏳ 尚未開演" : end && nowMs >= end ? "✔ 已結束" : "▶ 放映中／最近一場"; };
     box.innerHTML = `
     <div class="panel"><h3>📞 跟進網站學員名單</h3><p class="form-hint">只有名單內的 Email 才看得到跟進任務（每日任務裡的跟進網站任務、任務官對話、造型商店翅膀分頁等相關提示）。名單內的學員會<b>自動同步</b>跟進網站的資料，不需要另外登入。Email 必須與學員登入遊戲與跟進網站的 Gmail 相同（不分大小寫）。可一次貼多個，用換行、逗號或空白分隔。</p>
@@ -888,7 +918,7 @@ export async function renderAdmin() {
     <div class="panel"><div class="panel-heading"><h3>兌換紀錄</h3><span class="new-badge">共 ${reqs.length} 筆</span></div><p class="form-hint">學員兌換後系統已自動扣除 coin 並標記為已兌換，這裡僅供你依紀錄實際寄送／提供獎勵。若需取消，可按「退回並退 coin」。</p>${recent.map(r => `<div class="member-row"><div><b>${esc(r.name || "學員")}　→　${esc(r.title)}</b><small>${esc(r.email || "")} · ${r.cost} coin · ${esc(when(r.requestedAt))}</small></div><div class="admin-actions"><span class="status-pill ${r.status === "fulfilled" ? "done" : ""}">${STATUS[r.status] || r.status}</span>${r.status === "fulfilled" ? `<button class="mini-btn danger" data-rej="${esc(r.id)}">退回並退 coin</button>` : ""}</div></div>`).join("") || "<div class='empty-state'>目前沒有兌換紀錄。</div>"}</div>
     <div class="admin-columns"><div class="panel"><h3>新增獎勵</h3><form id="rwForm" class="form-stack"><label>獎勵名稱<input id="rwTitle" required placeholder="例如：精美筆記本"></label><label>說明<input id="rwDesc" placeholder="選填"></label><label>所需 coin<input id="rwCost" type="number" min="0" required value="500"></label><label>需達成獎銜<select id="rwRank">${rankOpts(0)}</select></label><button class="btn btn-primary">新增獎勵</button></form></div>
     <div class="panel"><h3>獎勵清單</h3>${rws.map(r => `<div class="admin-item"><div><b>${esc(r.title)}</b><small>${r.cost} coin${r.rankRequired ? "｜需「" + esc(RANKS[r.rankRequired]) + "」" : ""}｜${r.active === false ? "已下架" : "上架中"}</small></div><div class="admin-actions"><button class="mini-btn" data-rwtoggle="${esc(r.id)}" data-on="${r.active === false ? 1 : 0}">${r.active === false ? "上架" : "下架"}</button><button class="mini-btn danger" data-rwdel="${esc(r.id)}">刪除</button></div></div>`).join("") || "<div class='empty-state'>尚未建立獎勵。</div>"}</div></div>
-    <div class="panel"><h3>學員獎銜</h3><p class="form-hint">選擇後立即儲存。學員重新整理後，房子會升級並獲得晉升 coin（每個獎銜只發一次）。</p>${users.map(u => `<div class="member-row"><div><b>${esc(u.name || "未提供名稱")}</b><small>${esc(u.email || "")}</small></div><select class="g-rank-sel" data-rankuid="${esc(u.id)}" data-email="${esc(u.email || "")}" data-name="${esc(u.name || "")}">${rankOpts(ranks[u.id] | 0)}</select></div>`).join("") || "<div class='empty-state'>還沒有學員。</div>"}</div>`;
+    <div class="panel"><h3>學員獎銜</h3><p class="form-hint">選擇後立即儲存。學員重新整理後，房子會升級並獲得晉升 coin（每個獎銜只發一次）。一個獎銜對應一級房子（共 16 級）。</p>${users.map(u => `<div class="member-row"><div><b>${esc(u.name || "未提供名稱")}</b><small>${esc(u.email || "")}</small></div><select class="g-rank-sel" data-rankuid="${esc(u.id)}" data-email="${esc(u.email || "")}" data-name="${esc(u.name || "")}">${rankOpts(ranks[u.id] | 0)}</select></div>`).join("") || "<div class='empty-state'>還沒有學員。</div>"}</div>`;
     const again = () => renderAdmin();
     // 跟進網站學員名單：新增／移除
     box.querySelector("#fmForm").onsubmit = async e => {

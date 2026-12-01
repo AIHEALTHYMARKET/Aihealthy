@@ -2,6 +2,8 @@
    ・中央廣場：環形圓環＋公共會議室。
    ・一條蜿蜒的曲線街道從廣場延伸出去，住戶沿街兩側交錯排列，街道盡頭是圓形迴轉道。
    ・每位學員的「整個庭院」都會顯示（房子、前庭、泳池、花園…），內容與該學員的獎銜、裝潢進度一致。
+   ・【新】房子共 16 級（一個獎銜一級，外觀由 houses.js 的 houseExterior 產生）：木屋→木板屋→單層小屋→兩層樓小屋→單層小洋房（泳池）→
+     雙層小洋房（泳池＋噴泉）→全玻璃雙層洋房→雙層花園莊園（涼亭）→＋兒童遊樂區→中式大宮廷四合院（白金）→更高更大的宮廷。
    ・停車開車：每位住戶的車庫車輛會停在自家門前的路邊。走到自己的車旁按「上車開走」，就能開著車在整個住宅區跑；
      按「下車」把車停在原地（離家近就自動回到車位）。其他在線玩家也看得到你開車、停車。
    ・風景湖：廣場西邊有一座湖，湖上有一座可以走上去的小木橋，湖邊與橋上都有釣魚點。
@@ -10,9 +12,9 @@
    ・水果合成遊戲庭：湖的西南方、廣場西南約 1000 遠（fruity.js）。走進去按「開始玩」，每天 3 次免費，之後看廣告（指定分類的課程）。
    ・社區任務官 NPC「小喵」：中央廣場南側（npc.js）。頭上對話泡泡一句一句提醒每日任務（學習任務＋賺 coin 擴建家園），可直接前往指定任務頁。
    ・皇家電影院：廣場正東方、離廣場約 600（cinema.js）。宮殿外觀、20 個座位；場次由管理員在後台設定，時間到自動播放；
-     坐下後切成第一人稱視角（銀幕＝電影院的寬度）。【新】坐下後一樣可以縮放（雙指／滾輪）：放大＝畫面更大，縮小＝鏡頭拉遠；
+     坐下後切成第一人稱視角（銀幕＝電影院的寬度）。坐下後一樣可以縮放（雙指／滾輪）：放大＝畫面更大，縮小＝鏡頭拉遠；
      起身後縮放會還原成坐下前的倍率。需要 game.js 提供 o.cinema = { shows(), now(), reload() }，沒有提供時不會建立電影院。
-   ・貪吃蛇競技場（snake.js）：住宅區最東邊的蛇形建築。走到蛇嘴前按「開始遊戲」，10 隻蛇混戰、最後一隻獲勝得 coin（用 o.award 發放）。
+   ・貪吃蛇競技場（snake.js）：住宅區最東邊的蛇形建築。走到蛇嘴前按「開始遊戲」，10 蛇混戰、最後一隻獲勝得 coin（用 o.award 發放）。
    ・公共會議室視訊（meeting.js）：進會議廳切成室內畫面，北牆是跟會議廳一樣寬的大螢幕，場景內有加入／鏡頭／麥克風／分享按鈕與左下角聊天室。
    ・場館室內模式：走進公共會議室、電影院、水果遊戲庭、匹克球場時，整個畫面切成該場館的室內（草地、街道、別人的家都隱藏）。
    ・場館音樂（music.js）：依所在場館播放管理員設定的音樂並自動循環（沒設定就沿用全區預設）；需要 game.js 提供
@@ -20,7 +22,8 @@
    ・靠近的住戶才會建立 3D 模型，走遠會釋放，住戶多也不卡。 */
 import * as THREE from "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js";
 import { shade, vivid } from "./cat.js";
-import { Bld, MAT, MATG, buildCat, MODEL, ROOF, HW, HH, GY, buildMap, plantMesh, PLANTS, CAR_BY } from "./world.js";
+import { Bld, MAT, MATG, buildCat, MODEL, GY, buildMap, plantMesh, PLANTS, CAR_BY } from "./world.js";
+import { HOUSE, houseExterior } from "./houses.js";
 import { createCourt, COURT } from "./court.js";
 import { createFruity, HALL } from "./fruity.js";
 import { createNpc, NPC_STAND } from "./npc.js";
@@ -49,6 +52,7 @@ const SEG_LEN = S_FIRST + PITCH + LOT_HALF + 170;       // 每一段街道的長
 const PLAZA = { x: 1180, y: 210 }, PK = 0.8, PC = { x: 541, y: 82 }, RING_IN = 105, RING_OUT = 165;
 const CAT_S = 0.55, SPEED = 60, CS = 8, R_BODY = 4, BEAT = 10000;
 const SHOW_R = 900, DROP_R = 1300;     // 住戶庭院建立／釋放的距離
+const MAX_TIER = HOUSE.length - 1;     // 最高房子等級（15）
 /* 湖與小木橋（廣場西邊） */
 const LAKE = { x: 436, y: 250, rx: 138, rz: 74 };
 const BR = { x: 436, z0: 154, z1: 346, hw: 22, peak: 8 };      // 橋沿著南北方向橫跨湖面，中間拱起 8
@@ -80,28 +84,8 @@ const ZONE_KEY = { "皇家電影院": "cinema", "水果遊戲庭": "fruity", "�
 // 南邊圍籬的缺口（讓街道可以直接走進庭院）
 const isGate = w => w.fence && w.horiz && w.cy > 700 && w.x1 > 292 && w.x0 < 348;
 
-/* 房子外觀（不含裝潢；裝潢由地圖物件負責） */
-function houseGroup(tier, T) {
-  const g = new THREE.Group(), hw = HW[tier], hh = HH[tier], eh = 34 + tier * 3, rf = ROOF[tier], col = vivid(rf.col), wl = vivid(T.wall);
-  const b = new Bld([0, eh - 4, 0]);
-  b.box(wl, hw, eh, hh, 0, 0, 0); b.box(shade(wl, 0.82), hw + 1, 2.2, hh + 1, 0, eh - 2.2, 0);
-  const nw = Math.max(2, Math.round(hw / 46));
-  for (let i = 0; i < nw; i++) { const x = -hw / 2 + (i + 0.5) * hw / nw; if (Math.abs(x) < 26) continue; for (const s of [-1, 1]) { b.box("#fff", 17, eh * 0.4, 0.9, x, eh * 0.3, s * (hh / 2 + 0.3)); b.box("#bfe6fb", 13, eh * 0.32, 1.1, x, eh * 0.34, s * (hh / 2 + 0.4)); } }
-  b.box("#8a5a3a", 30, eh * 0.64, 1.6, 0, 0, hh / 2 + 0.4); b.box(T.accent || "#e8c15a", 34, 2.4, 1.8, 0, eh * 0.64, hh / 2 + 0.4); b.box("#cbbd9a", 38, 0.8, 12, 0, 0, hh / 2 + 6);
-  const ov = 5 + tier, x0 = -hw / 2 - ov, x1 = hw / 2 + ov, z0 = -hh / 2 - ov, z1 = hh / 2 + ov, hgt = rf.h;
-  if (rf.style === "flat") { b.box(col, x1 - x0, 4, z1 - z0, 0, eh, 0); b.box("#8fd8f5", x1 - x0 - 60, 18, z1 - z0 - 52, 0, eh + 4, 0); b.box("#dfe6ee", x1 - x0 - 54, 3, z1 - z0 - 46, 0, eh + 22, 0); }
-  else {
-    const ins = rf.style === "gable" ? 0 : Math.min((z1 - z0) * 0.42, 70), yR = eh + hgt, A = [x0, eh, z0], B = [x1, eh, z0], Cc = [x1, eh, z1], D = [x0, eh, z1], R0 = [x0 + ins, yR, 0], R1 = [x1 - ins, yR, 0];
-    b.quad(shade(col, 0.78), A, B, R1, R0); b.quad(shade(col, 1.12), D, Cc, R1, R0); b.tri(shade(col, 0.9), A, D, R0); b.tri(shade(col, 0.95), B, Cc, R1);
-    b.box(shade(col, 1.35), x1 - x0 - 2 * ins + 2, 1.8, 1.8, 0, yR - 0.8, 0);
-  }
-  if (rf.chim >= 1) b.box("#8a5a4a", 9, hgt + 12, 9, hw * 0.2, eh, -9);
-  if (rf.chim >= 2) b.box("#8a5a4a", 9, hgt + 12, 9, -hw * 0.22, eh, 9);
-  if (rf.tower) { b.box(wl, 34, hgt + 22, 34, 0, eh, 0); b.pyr("#2f7a68", 24, 34, 0, eh + hgt + 22, 0); }
-  if (rf.palace) { for (const [x, z] of [[x0 + 16, z0 + 16], [x1 - 16, z0 + 16], [x0 + 16, z1 - 16], [x1 - 16, z1 - 16]]) { b.cyl("#e9d5a0", 7, 26, x, eh, z); b.pyr("#f6d365", 10, 30, x, eh + 26, z); } b.cyl("#e9d5a0", 24, 8, 0, eh + hgt - 2, 0); b.dome("#f6d365", 25, 0, eh + hgt + 6, 0, 1.1); b.ball("#d33", 2.4, 0, eh + hgt + 40, 0); }
-  g.add(b.mesh());
-  return { g, eh, top: eh + hgt + (rf.palace ? 46 : rf.tower ? 56 : 0), hw, hh };
-}
+/* 房子外觀（不含裝潢；裝潢由地圖物件負責）：【新】改用 houses.js 的 houseExterior，共 16 級；回傳 { g, eh, top, hw, hh } */
+function houseGroup(tier, T) { return houseExterior(Bld, { solid: MAT, glass: MATG }, tier, T); }
 
 /* 公共會議室（半開放，進入時屋頂變透明；室內畫面時屋頂隱藏、改顯示四面可壓低的牆） */
 function pavilionGroup(T, anims) {
@@ -316,7 +300,7 @@ export function createTown(o) {
     rect(10, 350 + GY, 630, 548 + GY, "#5ca24b", 0.6);
     rect(308, M.hy + M.hh, 332, Y1, "#cbbd9a", 0.9);
     inner.add(fl.mesh(MAT, false));
-    // 房子
+    // 房子（16 級外觀由 houses.js 產生）
     const hg = houseGroup(l.tier, T); hg.g.position.set(320, 0, M.hy + M.hh / 2); inner.add(hg.g);
     // 圍籬與花圃土壤
     const sb = new Bld();
@@ -337,7 +321,7 @@ export function createTown(o) {
       const m = b.art.mk(T, b); m.position.set(b.fx, 0, b.fy); inner.add(m); if (m.userData.upd) an.push(m.userData.upd);
     }
     // 花圃作物（裝飾：依帳號固定）
-    const pool = PLANTS.filter(p => p.minRank <= l.tier * 2);
+    const pool = PLANTS.filter(p => p.minRank <= l.tier);
     for (const pl of M.plots) {
       if (!pl.unlocked) continue;
       const r = hsh(l.h.uid + ":" + pl.i); if (r % 5 === 0) continue;
@@ -594,7 +578,7 @@ export function createTown(o) {
     H.forEach((h, i) => {
       const k = i >> 1, side = i % 2 ? -1 : 1, s = sOfK(k), P = at(s), th = heading(s), dx = Math.cos(th), dz = Math.sin(th);
       const nx = -dz * side, nz = dx * side;                     // 指向「遠離道路」
-      const tier = clamp(h.tier | 0, 0, 6), deco = clamp(h.deco | 0, 0, 6);
+      const tier = clamp(h.tier | 0, 0, MAX_TIER), deco = clamp(h.deco | 0, 0, 6);
       const l = { i, h, mine: h.uid === o.uid, tier, M: mapFor(tier, deco), ax: P.x + nx * (EDGE + ZMAX), az: P.y + nz * (EDGE + ZMAX), phi: Math.atan2(-nx, -nz), g: null, built: false, anims: [], proxy: null, cars: [] };
       l.cs = Math.cos(l.phi); l.sn = Math.sin(l.phi);
       const cc = toW(l, 320, (Y0 + Y1) / 2); l.cx = cc.x; l.cz = cc.z;
@@ -604,16 +588,16 @@ export function createTown(o) {
       markRect(l, [M.hx, M.hy, M.hx + M.hw, M.hy + M.hh]);
       for (const r of M.solids) if (r[2] > r[0] && r[3] >= Y0) markRect(l, r);
       for (const w of M.walls) if (w.fence && !isGate(w)) markRect(l, [w.x0, w.y0, w.x1, w.y1]);
-      // 名牌
-      const hc = toW(l, 320, M.hy + M.hh / 2), topY = (34 + tier * 3 + ROOF[tier].h + (ROOF[tier].palace ? 46 : ROOF[tier].tower ? 56 : 0)) * K + 8;
+      // 名牌（高度依這一級房子的最高點）
+      const hc = toW(l, 320, M.hy + M.hh / 2), topY = HOUSE[tier].top * K + 8;
       houseLabels.push({ el: mkLabel(l.mine ? "🏠 我的家" : (h.name || "住戶") + "的家", l.mine ? "who me" : "who"), x: hc.x, y: topY, z: hc.z });
       if (l.mine) {
         const front = toW(l, 320, M.hy + M.hh + 18);
         doorOb = { home: 1, sx: front.x, sy: front.z, fx: hc.x, fz: hc.z };
         addMarker(doorOb, topY + 8);
       }
-      // 這戶的車庫車輛：停在自家門前的路邊（第 3 級房子起有 2 個車位）
-      const ids = (h.cars || []).filter(id => MODEL[id] && CAR_BY[id]).slice(0, tier >= 3 ? 2 : 1);
+      // 這戶的車庫車輛：停在自家門前的路邊（車位數依房子規格：單層小洋房起 2 個）
+      const ids = (h.cars || []).filter(id => MODEL[id] && CAR_BY[id]).slice(0, HOUSE[tier].cars || 1);
       l.cars = ids.map((id, idx) => {
         const so = s + (idx ? 48 : -48), Q = at(so), tq = heading(so), qx = Math.cos(tq), qz = Math.sin(tq), nqx = -qz * side, nqz = qx * side;
         const px0 = Q.x + nqx * (ROAD_HW - 17), pz0 = Q.y + nqz * (ROAD_HW - 17), hd = Math.PI / 2 - tq + (side === 1 ? 0 : Math.PI), mod = MODEL[id];
